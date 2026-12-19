@@ -4,12 +4,16 @@
 //   2. junta bloques de 1 s, calcula los 70 atributos (atributos.js) y los clasifica con la red (modelo.json)
 //   3. regla para contar: probabilidad >= UMBRAL, bloques del mismo slogan a menos de JUNTAR s
 //      forman UNA aparicion, y se confirma con al menos MIN_BLOQUES bloques
+//      (en los slogans cortos tambien con 1 bloque de probabilidad >= UMBRAL_SOLO)
 //   4. muestra la linea de tiempo, las apariciones (con su audio) y las estadisticas por slogan;
 //      el historial se guarda en este navegador (localStorage)
 "use strict";
 
 const URL_RADIO = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.audio";
 const K = 1, UMBRAL = 0.8, JUNTAR = 4, MIN_BLOQUES = 2, MAX_LINEA = 3600;
+// slogans cortos (duracion mediana < 1.5 s): casi siempre caben en 1 bloque, asi que basta 1 bloque muy seguro
+// (regla elegida con p12_regla_conteo.py sobre las probabilidades fuera de fold)
+const CORTOS = new Set(["HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"]), UMBRAL_SOLO = 0.95;
 const NOMBRES = { RPP: "RPP", MINSA_DENGUE: "MINSA (dengue)", INCA_KOLA: "Inca Kola", PLUS_ENERGIA: "Plus Energía",
   CAJA_AREQUIPA: "Caja Arequipa", CAJA_ICA: "Caja Ica", CARITAS: "Cáritas", INNOVA_SCHOOLS: "Innova Schools",
   HEYFIT: "Heyfit", MIBANCO: "Mibanco", OTROS: "OTROS" };
@@ -149,8 +153,12 @@ function registrar(clase, prob, ahora) {
   } else e.style.display = "none";
 }
 
+function confirmada(a) {
+  return a.bloques >= MIN_BLOQUES || (CORTOS.has(a.clase) && Math.max(...a.probs) >= UMBRAL_SOLO);
+}
+
 function cerrar(a) {
-  if (a.bloques < MIN_BLOQUES) return;
+  if (!confirmada(a)) return;
   const id = a.ini + "_" + a.clase;
   const trozos = reciente.filter((r) => r.t >= a.ini - 2000 && r.t <= a.fin + 1000).map((r) => r.y);
   if (trozos.length) clips[id] = URL.createObjectURL(wav(trozos));

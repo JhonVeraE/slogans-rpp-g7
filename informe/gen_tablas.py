@@ -158,6 +158,19 @@ def macrosModelo():
     return s
 
 
+def tablaReglas():
+    r = pd.read_csv(os.path.join(BASE, "resultados", "p12_regla_conteo.csv"))
+    pct = lambda v: f"{100 * v:.0f}\\%"
+    filas = []
+    for _, f in r.iterrows():
+        nombre = f.regla.replace(">=", "$\\geq$").replace("(actual)", "(primera versión)")
+        if nombre.startswith("E:"):
+            nombre = "\\textbf{" + nombre + " (elegida)}"
+        filas.append(f"{nombre} & {pct(f.HEYFIT)} & {pct(f.MIBANCO)} & {pct(f.CARITAS)} & {pct(f.CAJA_AREQUIPA)} & "
+                     f"{pct(f.recall_medio)} & {f.falsas_por_hora:.1f}\\\\\\hline")
+    return "\n".join(filas)
+
+
 def mainProcess():
     out = "% generado por gen_tablas.py\n"
     out += macro("TablaSlogans", tablaSlogans())
@@ -171,6 +184,7 @@ def mainProcess():
     out += macro("TablaBarrido", tablaBarrido())
     out += macro("TablaReporte", tablaReporte())
     out += macro("TablaConfusion", tablaConfusion())
+    out += macro("TablaReglas", tablaReglas())
     out += macrosModelo()
     with open(os.path.join(BASE, "informe", "tablas.tex"), "w", encoding="utf-8") as f:
         f.write(out)

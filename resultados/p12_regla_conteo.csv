@@ -1,0 +1,7 @@
+regla,CAJA_AREQUIPA,CAJA_ICA,CARITAS,HEYFIT,INCA_KOLA,INNOVA_SCHOOLS,MIBANCO,MINSA_DENGUE,PLUS_ENERGIA,RPP,recall_medio,falsas_por_hora
+A: p>=0.8 y 2 bloques (actual),0.5,1.0,0.43,0.33,1.0,1.0,0.38,1.0,0.9,0.92,0.747,4.86
+B: p>=0.8 y 1 bloque,0.85,1.0,0.86,0.67,1.0,1.0,0.85,1.0,1.0,0.93,0.915,23.11
+C: 2 bloques con p>=0.8 o 1 bloque con p>=0.95,0.7,1.0,0.86,0.67,1.0,1.0,0.85,1.0,1.0,0.92,0.899,10.95
+D: 2 bloques con p>=0.8 o 1 bloque con p>=0.99,0.7,1.0,0.86,0.67,1.0,1.0,0.85,1.0,1.0,0.92,0.899,9.73
+"E: como A, y en slogans cortos 1 bloque con p>=0.95",0.7,1.0,0.86,0.67,1.0,1.0,0.85,1.0,0.9,0.92,0.889,8.51
+"F: como A, y en slogans cortos 1 bloque con p>=0.99",0.7,1.0,0.86,0.67,1.0,1.0,0.85,1.0,0.9,0.92,0.889,8.51

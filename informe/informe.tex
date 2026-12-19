@@ -578,7 +578,7 @@ todos los slogans. Accuracy (\Accuracy\%) es más alto que F1 macro (\FMacro) po
 \textbf{Falsas alarmas.} Para la web lo que más importa es no ``inventar'' slogans en la radio normal. Medimos
 qué fracción de bloques OTROS tiene algún slogan con probabilidad mayor o igual a un umbral: \FaCinco\% con 0.5,
 \FaOcho\% con 0.8, \FaNueve\% con 0.9 y \FaNoventaCinco\% con 0.95. Por eso la web usa umbral 0.8 y además
-pide al menos 2 bloques seguidos.
+pide 2 bloques seguidos, salvo en los slogans cortos (Sección~\ref{sec:web}).
 
 \subsection{Visualización de resultados: página web en tiempo real}\label{sec:web}
 La web corre \textbf{en el navegador} de quien la abre, sin servidor propio: es una página estática publicada
@@ -598,9 +598,30 @@ La regla para contar (\cod{app:registrar}):
 \item un bloque sugiere un slogan si su probabilidad es $\geq 0.8$;
 \item los bloques del mismo slogan separados por 4 s o menos forman \textbf{una sola aparición}, para que un
 anuncio no se cuente dos o tres veces si en medio un bloque salió OTROS;
-\item la aparición se confirma si tiene al menos 2 bloques (\cod{app:cerrar}), y se guarda su audio para poder
-verificarla escuchándolo.
+\item la aparición se confirma si tiene al menos 2 bloques; en los \textbf{slogans cortos} (Heyfit, Mibanco, Cáritas y
+Caja Arequipa, con duración mediana menor a 1.5 s) basta también \textbf{1 bloque con probabilidad $\geq 0.95$}
+(\cod{app:confirmada}). Cada aparición guarda su audio para poder verificarla escuchándolo (\cod{app:cerrar}).
 \end{itemize}
+
+\textbf{¿Por qué esa regla?} Al escuchar la web vimos que el slogan de Heyfit se reconocía pero no se contaba: dura
+1.26 s y casi siempre cae en un solo bloque de 1 s, así que nunca juntaba 2 bloques. Para elegir la regla con datos
+(\cod{p12_regla_conteo:mainProcess}) usamos las probabilidades fuera de fold de la red y simulamos cada regla:
+(1) sobre cada emisión etiquetada de un slogan, para ver qué fracción se cuenta, y (2) sobre los fragmentos que el
+grupo marcó como OTROS, para contar apariciones falsas por hora (Tabla~\ref{tab:reglas}).
+
+\begin{table}[H]\centering\small
+\caption{Fracción de emisiones contadas por slogan y apariciones falsas por hora según la regla de conteo.}\label{tab:reglas}
+\begin{tabular}{|p{6.2cm}|r|r|r|r|r|r|}\hline
+\textbf{Regla} & \textbf{Heyfit} & \textbf{Mibanco} & \textbf{Cáritas} & \textbf{Caja Areq.} & \textbf{Promedio 10} & \textbf{Falsas/h}\\\hline
+\TablaReglas
+\end{tabular}
+\end{table}
+
+La regla de 2 bloques para todos cuenta solo el 33\% de las emisiones de Heyfit y el 38\% de Mibanco, mientras que
+aceptar cualquier bloque suelto llega a 92\% en promedio pero con 23 falsas por hora. La regla elegida (E) sube el
+promedio de 75\% a 89\% (Heyfit 67\%, Mibanco 85\%, Cáritas 86\%) y las falsas pasan de 4.9 a 8.5 por hora. Estas
+falsas se midieron en fragmentos escuchados por estar cerca de anuncios, que son más difíciles que la radio normal.
+
 La página (Figura~\ref{fig:web}) permite escuchar la radio en vivo y muestra: el espectro del audio, la clase del
 último segundo con las 5 probabilidades más altas, la línea de tiempo con el color de la clase de cada segundo,
 las estadísticas de veces y tiempo al aire de cada slogan, y la tabla de apariciones con su audio. El historial se
@@ -609,7 +630,7 @@ Dirección: \URLweb.
 
 \begin{figure}[H]\centering
 \includegraphics[width=.92\linewidth]{../evidencia/capturas_web/web_tiempo_real.png}
-\caption{Página web en tiempo real publicada, el 19/12/2026 a las 17:15 (hora de Lima), tras 10 minutos escuchando RPP: 641 bloques analizados, 32 ms por bloque y una aparición confirmada de RPP (3 bloques, probabilidad media 0.999) con su audio. Los bloques sueltos de otros slogans en la línea de tiempo no se contaron porque no tenían un segundo bloque cerca.}\label{fig:web}
+\caption{Página web en tiempo real publicada, el 19/12/2026 a las 17:15 (hora de Lima, con la primera versión de la regla: 2 bloques para todos), tras 10 minutos escuchando RPP: 641 bloques analizados, 32 ms por bloque y una aparición confirmada de RPP (3 bloques, probabilidad media 0.999) con su audio. Los bloques sueltos de otros slogans en la línea de tiempo no se contaron porque no tenían un segundo bloque cerca.}\label{fig:web}
 \end{figure}
 
 % ---------------------------------------------------------------- 5
@@ -629,7 +650,7 @@ Dirección: \URLweb.
 9. EDA y preparación & 0 nulos, 36 filas extremas quitadas, mejor atributo solo F1 = 0.126 & Sec.~\ref{sec:eda}, \ref{sec:prep}\\\hline
 10. PCA & 39.2\% de varianza en 3D; distancias de 1.50 a 7.09 entre centroides & Tabla~\ref{tab:centroides}\\\hline
 11. Modelo & MLP 128-\NeuronasElegidas-64; F1 macro \FMacro, accuracy \Accuracy\%, AUC \AucMacro & Sec.~\ref{sec:modelo}, \ref{sec:verif}\\\hline
-12. Web & corre en el navegador y clasifica 1 s de audio en 20--60 ms; cuenta apariciones y guarda su audio & Sec.~\ref{sec:web}\\\hline
+12. Web & corre en el navegador y clasifica 1 s de audio en 20--60 ms; cuenta el 89\% de las emisiones con 8.5 falsas/h & Sec.~\ref{sec:web}\\\hline
 \end{tabular}
 \end{table}
 
@@ -657,8 +678,11 @@ unidades entre sí en el PCA, mientras que Inca Kola y MINSA están a 6.94; los 
 \item \textbf{Modelo:} el k-fold por grupos con SMOTE dio F1 macro \FMacro{} y AUC \AucMacro; más neuronas en la capa
 del medio no mejoraron de forma clara (todas las configuraciones dentro de una desviación), así que basta una red
 pequeña. \emph{(Sec.~\ref{sec:modelo}, Tabla~\ref{tab:barrido})}
-\item \textbf{Tiempo real:} clasificar 1 s de audio toma entre 20 y 60 ms en el navegador (2\% a 6\% del tiempo disponible), así que
-el sistema puede seguir a la radio sin atrasarse. \emph{(Sec.~\ref{sec:web})}
+\item \textbf{Tiempo real:} clasificar 1 s de audio toma entre 20 y 60 ms en el navegador (2\% a 6\% del tiempo
+disponible), así que el sistema sigue a la radio sin atrasarse. La regla de conteo importa tanto como la red: pedir
+2 bloques a todos los slogans dejaba sin contar 2 de cada 3 emisiones de Heyfit; aceptar 1 bloque muy seguro solo en
+los slogans cortos sube las emisiones contadas de 75\% a 89\%, con 8.5 apariciones falsas por hora.
+\emph{(Sec.~\ref{sec:web}, Tabla~\ref{tab:reglas})}
 \end{enumerate}
 
 % ---------------------------------------------------------------- 7

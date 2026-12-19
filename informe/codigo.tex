@@ -1963,6 +1963,8 @@ K = float(os.environ.get("K_SEGUNDOS", "1"))
 UMBRAL = float(os.environ.get("UMBRAL", "0.8"))
 JUNTAR = float(os.environ.get("JUNTAR", "4"))      # segundos de hueco que todavia cuentan como el mismo anuncio
 MIN_BLOQUES = 2
+CORTOS = {"HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"}   # slogans < 1.5 s: basta 1 bloque muy seguro
+UMBRAL_SOLO = 0.95
 RUTA_MODELO = os.path.join(BASE, "modelo", "modelo_slogans.joblib")
 CARPETA_CLIPS = os.path.join(BASE, "clips_web")
 LIMA = ZoneInfo("America/Lima")
@@ -2023,7 +2025,7 @@ def clasificarBloque(m, y):
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def cerrarAparicion(a):
     # se llama cuando la aparicion ya no puede crecer
-    if a["bloques"] >= MIN_BLOQUES:
+    if a["bloques"] >= MIN_BLOQUES or (a["clase"] in CORTOS and max(a["probs"]) >= UMBRAL_SOLO):
         a["confirmada"] = True
         guardarClip(a)
         estado["apariciones"].append(a)
@@ -2435,8 +2437,133 @@ def mainProcess():
     ejemploAtributos(df)
 \end{Verbatim}
 \end{cuadro}
+\subsection*{p12\_regla\_conteo.py}
+\begin{cuadro}{130}{p12\_regla\_conteo.py :: cabecera y constantes}\label{cod:p12_regla_conteo:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p12_regla_conteo.py
+# Paso 12: elijo la regla con la que la web cuenta una "aparicion" de un slogan
+#   - uso las probabilidades fuera de fold (cada bloque predicho por la red que no lo vio)
+#   - para cada emision etiquetada de un slogan veo si la regla la detecta (recall de apariciones)
+#   - en los fragmentos OTROS simulo la regla y cuento apariciones falsas por hora de audio
+#   - asi comparo la regla de "2 bloques seguidos" con reglas que aceptan 1 bloque muy seguro,
+#     porque los slogans cortos (Heyfit, Caritas, Mibanco ~1.1-1.3 s) casi siempre caen en 1 solo bloque
+
+import json
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+from sklearn.preprocessing import LabelEncoder
+
+from comun import BASE
+from p9_modelo import validacionCruzada
+
+CARPETA_RES = os.path.join(BASE, "resultados")
+JUNTAR = 4
+
+# cada regla: (umbral de un bloque, bloques minimos, umbral para aceptar 1 solo bloque)
+REGLAS = {
+    "A: p>=0.8 y 2 bloques (actual)": (0.8, 2, None),
+    "B: p>=0.8 y 1 bloque": (0.8, 1, None),
+    "C: 2 bloques con p>=0.8 o 1 bloque con p>=0.95": (0.8, 2, 0.95),
+    "D: 2 bloques con p>=0.8 o 1 bloque con p>=0.99": (0.8, 2, 0.99),
+    "E: como A, y en slogans cortos 1 bloque con p>=0.95": (0.8, 2, 0.95, "cortos"),
+    "F: como A, y en slogans cortos 1 bloque con p>=0.99": (0.8, 2, 0.99, "cortos"),
+}
+# slogans cuya duracion mediana marcada por el grupo es menor a 1.5 s: casi siempre caben en 1 bloque
+CORTOS = {"CAJA_AREQUIPA", "CARITAS", "HEYFIT", "MIBANCO"}
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{131}{p12\_regla\_conteo.py :: probabilidadesFueraDeFold}\label{cod:p12_regla_conteo:probabilidadesFueraDeFold}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def probabilidadesFueraDeFold(k, n_medio):
+    ruta = os.path.join(CARPETA_RES, "p12_prob_fuera_de_fold.csv")
+    if os.path.exists(ruta):
+        return pd.read_csv(ruta)
+    df = pd.read_csv(os.path.join(BASE, f"dataset_k{k}_preparado.csv"))
+    atributos = [c for c in df.columns if c not in ("archivo", "grupo", "etiqueta")]
+    enc = LabelEncoder().fit(df.etiqueta)
+    _, prob = validacionCruzada(df[atributos].values, enc.transform(df.etiqueta), df.grupo.values, n_medio)
+    out = df[["archivo", "grupo", "etiqueta"]].copy()
+    out[list(enc.classes_)] = prob
+    seg = pd.read_csv(os.path.join(BASE, f"etiquetas_segmentos_k{k}.csv"))[["archivo", "hora", "inicio", "fragmento"]]
+    out = out.merge(seg, on="archivo", how="left")
+    out.to_csv(ruta, index=False)
+    return out
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{132}{p12\_regla\_conteo.py :: apariciones}\label{cod:p12_regla_conteo:apariciones}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def apariciones(filas, clases, regla):
+    # filas: bloques de una misma secuencia, ordenados por tiempo; misma logica que la web
+    u, minimo, u_solo = regla[:3]
+    solo_cortos = len(regla) > 3
+    apar, abierta = [], None
+    for _, r in filas.iterrows():
+        p = r[clases].values.astype(float)
+        i = int(p.argmax())
+        c = clases[i] if (clases[i] != "OTROS" and p[i] >= u) else "OTROS"
+        t = r.inicio
+        if c != "OTROS":
+            if abierta and abierta["c"] == c and t - abierta["fin"] <= JUNTAR:
+                abierta["fin"] = t; abierta["n"] += 1; abierta["pmax"] = max(abierta["pmax"], p[i])
+            else:
+                if abierta: apar.append(abierta)
+                abierta = {"c": c, "ini": t, "fin": t, "n": 1, "pmax": p[i]}
+        elif abierta and t - abierta["fin"] > JUNTAR:
+            apar.append(abierta); abierta = None
+    if abierta: apar.append(abierta)
+    return [a for a in apar if a["n"] >= minimo or
+            (u_solo is not None and a["pmax"] >= u_solo and (not solo_cortos or a["c"] in CORTOS))]
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{133}{p12\_regla\_conteo.py :: mainProcess}\label{cod:p12_regla_conteo:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    k = float(argv[1]) if len(argv) > 1 else 1.0
+    n_medio = int(argv[2]) if len(argv) > 2 else 8
+    d = probabilidadesFueraDeFold(k, n_medio)
+    clases = [c for c in d.columns if c not in ("archivo", "grupo", "etiqueta", "hora", "inicio", "fragmento")]
+    d = d.sort_values(["hora", "inicio"])
+    consenso = json.load(open(os.path.join(CARPETA_RES, "consenso_fragmentos.json"), encoding="utf-8"))
+    slogans = [c for c in clases if c != "OTROS"]
+    filas = []
+    for nombre, regla in REGLAS.items():
+        # recall: cada emision etiquetada de un slogan (grupo) se cuenta si hay una aparicion de ESE slogan
+        # usando los bloques del fragmento donde esta (el slogan con algo de contexto)
+        det = {s: [0, 0] for s in slogans}
+        for g, b in d[d.etiqueta != "OTROS"].groupby("grupo"):
+            s = b.etiqueta.iloc[0]
+            frag = d[d.fragmento.isin(b.fragmento.unique())]
+            ap = apariciones(frag, clases, regla)
+            det[s][1] += 1
+            det[s][0] += any(a["c"] == s for a in ap)
+        # falsas: apariciones en fragmentos que el grupo marco como OTROS (consenso); un fragmento con un
+        # slogan muy corto puede tener todos sus bloques OTROS (el slogan no cubre la mitad de un bloque),
+        # y ahi detectar el slogan no es una falsa alarma
+        falsas, segundos = 0, 0
+        for f, b in d.groupby("fragmento"):
+            if (b.etiqueta != "OTROS").any() or consenso.get(f, {}).get("etiqueta") != "OTROS":
+                continue
+            falsas += len(apariciones(b, clases, regla))
+            segundos += len(b)
+        fila = {"regla": nombre}
+        fila.update({s: round(det[s][0] / max(det[s][1], 1), 2) for s in slogans})
+        fila["recall_medio"] = round(np.mean([det[s][0] / max(det[s][1], 1) for s in slogans]), 3)
+        fila["falsas_por_hora"] = round(falsas / segundos * 3600, 2)
+        filas.append(fila)
+    r = pd.DataFrame(filas)
+    pd.set_option("display.width", 250)
+    print(r.to_string(index=False))
+    r.to_csv(os.path.join(CARPETA_RES, "p12_regla_conteo.csv"), index=False)
+\end{Verbatim}
+\end{cuadro}
 \subsection*{web\_navegador/atributos.js}
-\begin{cuadro}{130}{web\_navegador/atributos.js :: cabecera y constantes}\label{cod:atributos:cabecera}
+\begin{cuadro}{134}{web\_navegador/atributos.js :: cabecera y constantes}\label{cod:atributos:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // atributos.js
 // Los MISMOS 70 atributos de p7_atributos.py, calculados en JavaScript para que el navegador
@@ -2465,7 +2592,7 @@ def mainProcess():
 })(typeof window !== "undefined" ? window : globalThis);
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{131}{web\_navegador/atributos.js :: tabla}\label{cod:atributos:tabla}
+\begin{cuadro}{135}{web\_navegador/atributos.js :: tabla}\label{cod:atributos:tabla}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function tabla(n) {
     if (!tablas[n]) {
@@ -2479,7 +2606,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{132}{web\_navegador/atributos.js :: fftPot2}\label{cod:atributos:fftPot2}
+\begin{cuadro}{136}{web\_navegador/atributos.js :: fftPot2}\label{cod:atributos:fftPot2}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function fftPot2(re, im, inversa) {         // en el mismo arreglo
     const n = re.length, { c, s, rev } = tabla(n);
@@ -2502,7 +2629,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{133}{web\_navegador/atributos.js :: fft}\label{cod:atributos:fft}
+\begin{cuadro}{137}{web\_navegador/atributos.js :: fft}\label{cod:atributos:fft}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function fft(re0, im0) {
     const n = re0.length;
@@ -2532,7 +2659,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{134}{web\_navegador/atributos.js :: potenciaRfft}\label{cod:atributos:potenciaRfft}
+\begin{cuadro}{138}{web\_navegador/atributos.js :: potenciaRfft}\label{cod:atributos:potenciaRfft}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function potenciaRfft(x) {           // |rfft(x)|^2, largo n/2 + 1
     const n = x.length;
@@ -2543,7 +2670,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{135}{web\_navegador/atributos.js :: percentil}\label{cod:atributos:percentil}
+\begin{cuadro}{139}{web\_navegador/atributos.js :: percentil}\label{cod:atributos:percentil}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function percentil(ordenado, q) {    // igual a np.percentile (interpolacion lineal)
     const pos = (ordenado.length - 1) * q / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
@@ -2551,7 +2678,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{136}{web\_navegador/atributos.js :: estadisticasTiempo}\label{cod:atributos:estadisticasTiempo}
+\begin{cuadro}{140}{web\_navegador/atributos.js :: estadisticasTiempo}\label{cod:atributos:estadisticasTiempo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- a) estadisticas en el tiempo ----------
   function estadisticasTiempo(y) {
@@ -2593,7 +2720,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{137}{web\_navegador/atributos.js :: zcrLibrosa}\label{cod:atributos:zcrLibrosa}
+\begin{cuadro}{141}{web\_navegador/atributos.js :: zcrLibrosa}\label{cod:atributos:zcrLibrosa}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function zcrLibrosa(y, fl, hop) {
     const pad = Math.floor(fl / 2), n = y.length;
@@ -2610,7 +2737,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{138}{web\_navegador/atributos.js :: atributosFFT}\label{cod:atributos:atributosFFT}
+\begin{cuadro}{142}{web\_navegador/atributos.js :: atributosFFT}\label{cod:atributos:atributosFFT}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- b) atributos de la FFT ----------
   function atributosFFT(y) {
@@ -2643,7 +2770,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{139}{web\_navegador/atributos.js :: espectrogramaPotencia}\label{cod:atributos:espectrogramaPotencia}
+\begin{cuadro}{143}{web\_navegador/atributos.js :: espectrogramaPotencia}\label{cod:atributos:espectrogramaPotencia}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- c) MFCC y chroma con los filtros de librosa ----------
   function espectrogramaPotencia(y, nfft, hop) {   // librosa.stft centrado, relleno con ceros, ventana hann periodica
@@ -2661,7 +2788,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{140}{web\_navegador/atributos.js :: dctOrtho}\label{cod:atributos:dctOrtho}
+\begin{cuadro}{144}{web\_navegador/atributos.js :: dctOrtho}\label{cod:atributos:dctOrtho}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function dctOrtho(v, nCoef) {                   // scipy.fft.dct tipo II, norm="ortho"
     const N = v.length, out = new Float64Array(nCoef);
@@ -2674,7 +2801,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{141}{web\_navegador/atributos.js :: atributosMFCC}\label{cod:atributos:atributosMFCC}
+\begin{cuadro}{145}{web\_navegador/atributos.js :: atributosMFCC}\label{cod:atributos:atributosMFCC}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function atributosMFCC(y, filtros) {
     // MFCC: mel de 128 bandas (n_fft 512, salto 256) -> dB (top 80) -> DCT -> 13 coeficientes
@@ -2704,14 +2831,14 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{142}{web\_navegador/atributos.js :: atributosSegmento}\label{cod:atributos:atributosSegmento}
+\begin{cuadro}{146}{web\_navegador/atributos.js :: atributosSegmento}\label{cod:atributos:atributosSegmento}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function atributosSegmento(y, filtros) {
     return Object.assign({}, estadisticasTiempo(y), atributosFFT(y), atributosMFCC(y, filtros));
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{143}{web\_navegador/atributos.js :: clasificar}\label{cod:atributos:clasificar}
+\begin{cuadro}{147}{web\_navegador/atributos.js :: clasificar}\label{cod:atributos:clasificar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- red neuronal (MLP de scikit-learn) ----------
   function clasificar(modelo, d) {
@@ -2732,7 +2859,7 @@ def mainProcess():
 \end{Verbatim}
 \end{cuadro}
 \subsection*{web\_navegador/app.js}
-\begin{cuadro}{144}{web\_navegador/app.js :: cabecera y constantes}\label{cod:app:cabecera}
+\begin{cuadro}{148}{web\_navegador/app.js :: cabecera y constantes}\label{cod:app:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // app.js
 // Pagina en tiempo real que corre en el navegador:
@@ -2740,12 +2867,16 @@ def mainProcess():
 //   2. junta bloques de 1 s, calcula los 70 atributos (atributos.js) y los clasifica con la red (modelo.json)
 //   3. regla para contar: probabilidad >= UMBRAL, bloques del mismo slogan a menos de JUNTAR s
 //      forman UNA aparicion, y se confirma con al menos MIN_BLOQUES bloques
+//      (en los slogans cortos tambien con 1 bloque de probabilidad >= UMBRAL_SOLO)
 //   4. muestra la linea de tiempo, las apariciones (con su audio) y las estadisticas por slogan;
 //      el historial se guarda en este navegador (localStorage)
 "use strict";
 
 const URL_RADIO = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.audio";
 const K = 1, UMBRAL = 0.8, JUNTAR = 4, MIN_BLOQUES = 2, MAX_LINEA = 3600;
+// slogans cortos (duracion mediana < 1.5 s): casi siempre caben en 1 bloque, asi que basta 1 bloque muy seguro
+// (regla elegida con p12_regla_conteo.py sobre las probabilidades fuera de fold)
+const CORTOS = new Set(["HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"]), UMBRAL_SOLO = 0.95;
 const NOMBRES = { RPP: "RPP", MINSA_DENGUE: "MINSA (dengue)", INCA_KOLA: "Inca Kola", PLUS_ENERGIA: "Plus Energía",
   CAJA_AREQUIPA: "Caja Arequipa", CAJA_ICA: "Caja Ica", CARITAS: "Cáritas", INNOVA_SCHOOLS: "Innova Schools",
   HEYFIT: "Heyfit", MIBANCO: "Mibanco", OTROS: "OTROS" };
@@ -2788,7 +2919,7 @@ window.addEventListener("load", () => {
 });
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{145}{web\_navegador/app.js :: cargarModelo}\label{cod:app:cargarModelo}
+\begin{cuadro}{149}{web\_navegador/app.js :: cargarModelo}\label{cod:app:cargarModelo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // ------------------------------------------------------------------ inicio
 async function cargarModelo() {
@@ -2799,7 +2930,7 @@ async function cargarModelo() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{146}{web\_navegador/app.js :: iniciar}\label{cod:app:iniciar}
+\begin{cuadro}{150}{web\_navegador/app.js :: iniciar}\label{cod:app:iniciar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 async function iniciar() {
   $("btnIniciar").disabled = true;
@@ -2836,12 +2967,12 @@ async function iniciar() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{147}{web\_navegador/app.js :: iconoBoton}\label{cod:app:iconoBoton}
+\begin{cuadro}{151}{web\_navegador/app.js :: iconoBoton}\label{cod:app:iconoBoton}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function iconoBoton() { $("btnIniciar").innerHTML = pausado ? ICONO_PLAY : ICONO_PAUSA; }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{148}{web\_navegador/app.js :: pausar}\label{cod:app:pausar}
+\begin{cuadro}{152}{web\_navegador/app.js :: pausar}\label{cod:app:pausar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function pausar() {                  // pausa: deja de escuchar y de analizar (cierra la aparicion abierta)
   pausado = !pausado;
@@ -2859,7 +2990,7 @@ function pausar() {                  // pausa: deja de escuchar y de analizar (c
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{149}{web\_navegador/app.js :: enVivo}\label{cod:app:enVivo}
+\begin{cuadro}{153}{web\_navegador/app.js :: enVivo}\label{cod:app:enVivo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function enVivo(si) {
   $("insignia").className = "insignia" + (si ? " vivo" : "");
@@ -2867,7 +2998,7 @@ function enVivo(si) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{150}{web\_navegador/app.js :: reconectar}\label{cod:app:reconectar}
+\begin{cuadro}{154}{web\_navegador/app.js :: reconectar}\label{cod:app:reconectar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function reconectar() {
   if (pausado) return;
@@ -2876,7 +3007,7 @@ function reconectar() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{151}{web\_navegador/app.js :: recibir}\label{cod:app:recibir}
+\begin{cuadro}{155}{web\_navegador/app.js :: recibir}\label{cod:app:recibir}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // ------------------------------------------------------------------ analisis
 function recibir(trozo) {
@@ -2891,7 +3022,7 @@ function recibir(trozo) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{152}{web\_navegador/app.js :: procesarBloque}\label{cod:app:procesarBloque}
+\begin{cuadro}{156}{web\_navegador/app.js :: procesarBloque}\label{cod:app:procesarBloque}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function procesarBloque(y) {
   const t0 = performance.now();
@@ -2911,7 +3042,7 @@ function procesarBloque(y) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{153}{web\_navegador/app.js :: registrar}\label{cod:app:registrar}
+\begin{cuadro}{157}{web\_navegador/app.js :: registrar}\label{cod:app:registrar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function registrar(clase, prob, ahora) {
   if (clase !== "OTROS") {
@@ -2932,10 +3063,17 @@ function registrar(clase, prob, ahora) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{154}{web\_navegador/app.js :: cerrar}\label{cod:app:cerrar}
+\begin{cuadro}{158}{web\_navegador/app.js :: confirmada}\label{cod:app:confirmada}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+function confirmada(a) {
+  return a.bloques >= MIN_BLOQUES || (CORTOS.has(a.clase) && Math.max(...a.probs) >= UMBRAL_SOLO);
+}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{159}{web\_navegador/app.js :: cerrar}\label{cod:app:cerrar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function cerrar(a) {
-  if (a.bloques < MIN_BLOQUES) return;
+  if (!confirmada(a)) return;
   const id = a.ini + "_" + a.clase;
   const trozos = reciente.filter((r) => r.t >= a.ini - 2000 && r.t <= a.fin + 1000).map((r) => r.y);
   if (trozos.length) clips[id] = URL.createObjectURL(wav(trozos));
@@ -2948,7 +3086,7 @@ function cerrar(a) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{155}{web\_navegador/app.js :: wav}\label{cod:app:wav}
+\begin{cuadro}{160}{web\_navegador/app.js :: wav}\label{cod:app:wav}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function wav(trozos) {               // arma un WAV de 16 bits a 16 kHz
   const n = trozos.reduce((s, t) => s + t.length, 0), b = new DataView(new ArrayBuffer(44 + 2 * n));
@@ -2961,7 +3099,7 @@ function wav(trozos) {               // arma un WAV de 16 bits a 16 kHz
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{156}{web\_navegador/app.js :: lienzo}\label{cod:app:lienzo}
+\begin{cuadro}{161}{web\_navegador/app.js :: lienzo}\label{cod:app:lienzo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // ------------------------------------------------------------------ dibujo
 function lienzo(c) {                 // ajusta el canvas a la resolucion de la pantalla
@@ -2972,7 +3110,7 @@ function lienzo(c) {                 // ajusta el canvas a la resolucion de la p
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{157}{web\_navegador/app.js :: dibujarEspectro}\label{cod:app:dibujarEspectro}
+\begin{cuadro}{162}{web\_navegador/app.js :: dibujarEspectro}\label{cod:app:dibujarEspectro}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarEspectro() {
   const [g, w, h] = lienzo($("espectro"));
@@ -2993,7 +3131,7 @@ function dibujarEspectro() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{158}{web\_navegador/app.js :: dibujarAhora}\label{cod:app:dibujarAhora}
+\begin{cuadro}{163}{web\_navegador/app.js :: dibujarAhora}\label{cod:app:dibujarAhora}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarAhora(clase, orden) {
   const e = $("ahora");
@@ -3009,7 +3147,7 @@ function dibujarAhora(clase, orden) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{159}{web\_navegador/app.js :: ventana}\label{cod:app:ventana}
+\begin{cuadro}{164}{web\_navegador/app.js :: ventana}\label{cod:app:ventana}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function ventana() {
   const n = Math.round(parseInt($("minutos").value) * 60 / K);
@@ -3017,7 +3155,7 @@ function ventana() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{160}{web\_navegador/app.js :: dibujarLinea}\label{cod:app:dibujarLinea}
+\begin{cuadro}{165}{web\_navegador/app.js :: dibujarLinea}\label{cod:app:dibujarLinea}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarLinea() {
   const [g, w, h] = lienzo($("linea"));
@@ -3034,7 +3172,7 @@ function dibujarLinea() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{161}{web\_navegador/app.js :: tipLinea}\label{cod:app:tipLinea}
+\begin{cuadro}{166}{web\_navegador/app.js :: tipLinea}\label{cod:app:tipLinea}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function tipLinea(ev) {
   const c = $("linea"), r = c.getBoundingClientRect(), [n, datos] = ventana();
@@ -3047,7 +3185,7 @@ function tipLinea(ev) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{162}{web\_navegador/app.js :: dibujarTablas}\label{cod:app:dibujarTablas}
+\begin{cuadro}{167}{web\_navegador/app.js :: dibujarTablas}\label{cod:app:dibujarTablas}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarTablas() {
   const veces = {}, seg = {};
@@ -3071,7 +3209,7 @@ function dibujarTablas() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{163}{web\_navegador/app.js :: descargarCSV}\label{cod:app:descargarCSV}
+\begin{cuadro}{168}{web\_navegador/app.js :: descargarCSV}\label{cod:app:descargarCSV}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function descargarCSV() {
   const filas = [["slogan", "inicio", "fin", "duracion_s", "prob_media", "bloques"]]
@@ -3081,7 +3219,7 @@ function descargarCSV() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{164}{web\_navegador/app.js :: reiniciar}\label{cod:app:reiniciar}
+\begin{cuadro}{169}{web\_navegador/app.js :: reiniciar}\label{cod:app:reiniciar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function reiniciar() {
   if (!confirm("¿Borrar el historial de apariciones guardado en este navegador?")) return;

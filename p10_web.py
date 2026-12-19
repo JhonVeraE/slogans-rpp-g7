@@ -35,6 +35,8 @@ K = float(os.environ.get("K_SEGUNDOS", "1"))
 UMBRAL = float(os.environ.get("UMBRAL", "0.8"))
 JUNTAR = float(os.environ.get("JUNTAR", "4"))      # segundos de hueco que todavia cuentan como el mismo anuncio
 MIN_BLOQUES = 2
+CORTOS = {"HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"}   # slogans < 1.5 s: basta 1 bloque muy seguro
+UMBRAL_SOLO = 0.95
 RUTA_MODELO = os.path.join(BASE, "modelo", "modelo_slogans.joblib")
 CARPETA_CLIPS = os.path.join(BASE, "clips_web")
 LIMA = ZoneInfo("America/Lima")
@@ -83,7 +85,7 @@ def clasificarBloque(m, y):
 
 def cerrarAparicion(a):
     # se llama cuando la aparicion ya no puede crecer
-    if a["bloques"] >= MIN_BLOQUES:
+    if a["bloques"] >= MIN_BLOQUES or (a["clase"] in CORTOS and max(a["probs"]) >= UMBRAL_SOLO):
         a["confirmada"] = True
         guardarClip(a)
         estado["apariciones"].append(a)

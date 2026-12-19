@@ -11,7 +11,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARCHIVOS = ["main.py", "comun.py", "p1_grabar.py", "p2_convertir.py", "p3_transcribir.py",
             "p4_candidatos.py", "p4b_referencias.py", "p4c_fragmentos.py", "p4d_cargar_supabase.py",
             "p5_segmentar.py", "p6_etiquetar.py", "p7_atributos.py", "p8_eda_pca.py",
-            "p9_modelo.py", "p10_web.py", "p10b_exportar_web.py", "p11_figuras_informe.py",
+            "p9_modelo.py", "p10_web.py", "p10b_exportar_web.py", "p11_figuras_informe.py", "p12_regla_conteo.py",
             "web_navegador/atributos.js", "web_navegador/app.js"]
 
 
