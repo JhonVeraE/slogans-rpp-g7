@@ -1,0 +1,18 @@
+[('OTROS', 416), ('RPP', 87), ('MINSA_DENGUE', 24), ('INCA_KOLA', 23), ('PLUS_ENERGIA', 21), ('CAJA_AREQUIPA', 20), ('CAJA_ICA', 18), ('CARITAS', 16), ('INNOVA_SCHOOLS', 15), ('HEYFIT', 14), ('MIBANCO', 13), ('ASBANC', 12), ('HEAD_SHOULDERS', 7), ('APUESTA_TOTAL', 5), ('INDRIVE', 2)]
+
+== segmentos de 1.0 s etiquetados ==
+OTROS                     4318
+RPP                       339
+MINSA_DENGUE              79
+PLUS_ENERGIA              75
+INCA_KOLA                 64
+CAJA_ICA                  60
+CAJA_AREQUIPA             46
+INNOVA_SCHOOLS            44
+CARITAS                   32
+ASBANC                    30
+HEYFIT                    24
+MIBANCO                   23
+HEAD_SHOULDERS            12
+APUESTA_TOTAL             11
+INDRIVE                   3

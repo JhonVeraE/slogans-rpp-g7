@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slogans en RPP en tiempo real</title>
+<style>
+ :root{--fondo:#f3f5f4;--tarjeta:#fff;--texto:#17262b;--suave:#5b6b70;--linea:#e2e7e5;--verde:#0f6e5a}
+ *{box-sizing:border-box}
+ body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;background:var(--fondo);color:var(--texto)}
+ header{background:#12302a;color:#fff;padding:18px 24px}
+ header .fila{max-width:1150px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+ h1{font-size:22px;margin:0}
+ header p{margin:4px 0 0;color:#b9d3cc;font-size:13px}
+ .reloj{font-variant-numeric:tabular-nums;font-size:20px;font-weight:600;background:#ffffff14;padding:6px 12px;border-radius:8px}
+ .punto{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e5484d;margin-right:6px}
+ .punto.ok{background:#3ccf91}
+ main{max-width:1150px;margin:auto;padding:18px;display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+ .t{background:var(--tarjeta);border-radius:12px;padding:16px 18px;border:1px solid var(--linea)}
+ .c4{grid-column:span 4}.c8{grid-column:span 8}.c12{grid-column:span 12}.c6{grid-column:span 6}
+ @media(max-width:860px){.c4,.c8,.c6{grid-column:span 12}}
+ h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--suave);margin:0 0 12px}
+ #ahora{font-size:30px;font-weight:700;margin:4px 0}
+ .top{font-size:13px;color:var(--suave)}
+ .kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+ .kpi b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+ .kpi span{font-size:12px;color:var(--suave)}
+ #linea{display:flex;flex-wrap:wrap;gap:1px;margin-top:6px}
+ #linea div{width:6px;height:22px;border-radius:1px}
+ .ley{font-size:12px;margin-top:10px;display:flex;flex-wrap:wrap;gap:4px 14px}
+ .chip{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+ table{border-collapse:collapse;width:100%;font-size:14px}
+ td,th{padding:7px 8px;border-bottom:1px solid var(--linea);text-align:left}
+ th{font-size:12px;color:var(--suave);font-weight:600}
+ .num{text-align:right;font-variant-numeric:tabular-nums}
+ .barra{height:10px;border-radius:5px;background:var(--verde);min-width:2px}
+ audio{width:100%}
+ .clip audio{height:30px;width:220px}
+ select{font:inherit;padding:2px 6px;border-radius:6px;border:1px solid var(--linea)}
+ a{color:var(--verde)}
+ .nota{font-size:12.5px;color:var(--suave);line-height:1.5}
+ .vacio{color:var(--suave);font-size:14px;padding:10px 0}
+</style>
+</head>
+<body>
+<header><div class="fila">
+ <div><h1>Detección de slogans en RPP en tiempo real</h1>
+  <p>Analítica de Datos · Examen final · Red neuronal MLP sobre bloques de {{k}} s</p></div>
+ <div><span class="punto" id="punto"></span><span id="conex">conectando…</span> &nbsp; <span class="reloj" id="reloj">--:--:--</span></div>
+</div></header>
+<main>
+ <section class="t c8"><h2>Radio RPP en vivo</h2>
+  <audio controls preload="none" src="{{url}}"></audio>
+  <p class="nota">El audio de tu navegador y el que analiza el servidor pueden tener unos segundos de diferencia.</p></section>
+ <section class="t c4"><h2>Ahora (último bloque de {{k}} s)</h2>
+  <div id="ahora">–</div><div class="top" id="top"></div><div class="top" id="probable"></div></section>
+
+ <section class="t c4"><h2>Sistema</h2><div class="kpis">
+  <div class="kpi"><b id="k_bloques">0</b><span>bloques analizados</span></div>
+  <div class="kpi"><b id="k_apar">0</b><span>apariciones confirmadas</span></div>
+  <div class="kpi"><b id="k_min">0</b><span>minutos en línea</span></div>
+  <div class="kpi"><b id="k_ms">0</b><span>ms por bloque</span></div></div>
+  <p class="nota" id="desde"></p></section>
+ <section class="t c8"><h2>Línea de tiempo · últimos <select id="minutos"><option>5</option><option selected>10</option><option>30</option><option>60</option></select> minutos (cada cuadro = {{k}} s)</h2>
+  <div id="linea"></div><div class="ley" id="ley"></div></section>
+
+ <section class="t c6"><h2>Resumen por slogan (desde el inicio)</h2>
+  <table><thead><tr><th>Slogan</th><th class="num">Veces</th><th class="num">Tiempo</th><th style="width:35%"></th></tr></thead><tbody id="tabla"></tbody></table></section>
+ <section class="t c6"><h2>Cómo se cuenta un slogan</h2>
+  <p class="nota">Cada {{k}} s la red da una probabilidad para cada una de las 11 clases.
+  Un bloque sugiere un slogan si su probabilidad es ≥ {{umbral}}. Los bloques del mismo slogan separados
+  por menos de {{juntar}} s forman <b>una sola aparición</b> (así un anuncio no se cuenta varias veces).
+  La aparición se confirma si tiene al menos 2 bloques. De cada aparición se guarda el audio para verificar.</p>
+  <p class="nota"><a href="api/apariciones.csv">Descargar historial en CSV</a></p></section>
+
+ <section class="t c12"><h2>Apariciones detectadas (más recientes primero)</h2>
+  <table><thead><tr><th>Slogan</th><th>Inicio</th><th>Fin</th><th class="num">Duración</th><th class="num">Prob. media</th><th class="num">Bloques</th><th>Audio (para verificar)</th></tr></thead>
+  <tbody id="apar"></tbody></table><div class="vacio" id="sinapar">Todavía no hay apariciones confirmadas.</div></section>
+</main>
+<script>
+const NOMBRES = {{ nombres|tojson }};
+const COLORES = {"RPP":"#2a6fdb","MINSA_DENGUE":"#e0582b","INCA_KOLA":"#d4a017","PLUS_ENERGIA":"#1f9e6e",
+ "CAJA_AREQUIPA":"#b13fbf","CAJA_ICA":"#0fa3b1","CARITAS":"#c2185b","INNOVA_SCHOOLS":"#6d4c41",
+ "HEYFIT":"#5c6bc0","MIBANCO":"#7cb342","OTROS":"#dfe4e2","SIN_MODELO":"#999"};
+const col = c => COLORES[c] || "#888";
+const K = {{k}};
+document.getElementById("ley").innerHTML = Object.keys(NOMBRES).map(c=>`<span><span class="chip" style="background:${col(c)}"></span>${NOMBRES[c]}</span>`).join("");
+const seg = s => { s=Math.round(s); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };
+async function actualizar(){
+ let e; try { e = await (await fetch("api/estado")).json(); } catch(err) { return; }
+ document.getElementById("reloj").textContent = e.ahora;
+ document.getElementById("punto").className = "punto" + (e.conectado ? " ok" : "");
+ document.getElementById("conex").textContent = e.conectado ? "en vivo" : "reconectando…";
+ const u = e.linea[e.linea.length-1];
+ document.getElementById("ahora").textContent = u ? (NOMBRES[u.clase]||u.clase) : "–";
+ document.getElementById("ahora").style.color = u && u.clase!=="OTROS" ? col(u.clase) : "inherit";
+ document.getElementById("top").textContent = e.top.length ? "Top 3: " + e.top.map(t=>`${NOMBRES[t[0]]||t[0]} ${(t[1]*100).toFixed(0)} %`).join(" · ") : "";
+ document.getElementById("probable").textContent = e.probable ? "Posible slogan en curso: " + (NOMBRES[e.probable]||e.probable) : "";
+ document.getElementById("k_bloques").textContent = e.bloques.toLocaleString("es-PE");
+ document.getElementById("k_apar").textContent = e.apariciones.length;
+ document.getElementById("k_min").textContent = e.minutos;
+ document.getElementById("k_ms").textContent = e.ms;
+ document.getElementById("desde").textContent = "En línea desde " + e.inicio + " (hora de Lima)";
+ const n = Math.round(parseInt(document.getElementById("minutos").value)*60/K);
+ const L = document.getElementById("linea"); L.innerHTML = "";
+ e.linea.slice(-n).forEach(b=>{const d=document.createElement("div");d.style.background=col(b.clase);d.title=`${b.t}  ${NOMBRES[b.clase]||b.clase}  p=${b.prob}`;L.appendChild(d);});
+ const max = Math.max(1, ...e.tabla.map(f=>f.veces));
+ document.getElementById("tabla").innerHTML = e.tabla.map(f=>`<tr><td><span class="chip" style="background:${col(f.slogan)}"></span>${f.nombre}</td><td class="num">${f.veces}</td><td class="num">${seg(f.segundos)}</td><td><div class="barra" style="width:${100*f.veces/max}%;background:${col(f.slogan)}"></div></td></tr>`).join("");
+ document.getElementById("sinapar").style.display = e.apariciones.length ? "none" : "block";
+ const A = document.getElementById("apar"); const firma = e.apariciones.map(a=>a.inicio).join("|");
+ if (A.dataset.firma !== firma) {
+  A.dataset.firma = firma;
+  A.innerHTML = e.apariciones.map(a=>`<tr><td><span class="chip" style="background:${col(a.slogan)}"></span>${a.nombre}</td><td>${a.inicio}</td><td>${a.fin}</td><td class="num">${a.duracion} s</td><td class="num">${(a.prob*100).toFixed(0)} %</td><td class="num">${a.bloques}</td><td class="clip">${a.clip?`<audio controls preload="none" src="clips/${a.clip}"></audio>`:""}</td></tr>`).join("");
+ }
+}
+setInterval(actualizar, 1000); actualizar();
+</script>
+</body>
+</html>

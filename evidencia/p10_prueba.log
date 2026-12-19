@@ -1,0 +1,24 @@
+﻿ * Serving Flask app 'p10_web'
+ * Debug mode: off
+python : WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server 
+instead.
+En línea: 1 Carácter: 368
++ ... inText' } catch {} } }; python p10_web.py *> evidencia\p10_prueba.log
++                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (WARNING: This i...server instead.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:8000
+ * Running on http://192.168.18.181:8000
+Press CTRL+C to quit
+127.0.0.1 - - [15/Dec/2026 16:54:17] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:17] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:17] "GET /api/estado HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:17] "GET /favicon.ico HTTP/1.1" 404 -
+127.0.0.1 - - [15/Dec/2026 16:54:19] "GET /api/estado HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:21] "GET /api/estado HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:23] "GET /api/estado HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:25] "GET /api/estado HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:27] "GET /api/estado HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 16:54:29] "GET /api/estado HTTP/1.1" 200 -

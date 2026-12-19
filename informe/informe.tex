@@ -1,0 +1,699 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\newfontfamily\codigo{cour.ttf}[Path=./fuentes/,BoldFont=courbd.ttf,ItalicFont=couri.ttf]
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage[margin=2cm,top=2cm,bottom=2cm]{geometry}
+\usepackage{graphicx,float,array,longtable,multirow,booktabs,xcolor,colortbl,caption,subcaption}
+\usepackage{amsmath,amssymb}
+\usepackage{fancyvrb}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{pdfpages}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\definecolor{verde}{RGB}{15,110,90}
+\definecolor{verdeclaro}{RGB}{206,236,224}
+\definecolor{rojo}{RGB}{248,205,200}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\fvset{fontfamily=courier,tabsize=4}
+\RecustomVerbatimEnvironment{Verbatim}{Verbatim}{formatcom=\codigo,tabsize=4}
+
+% cuadro numerado para el codigo fuente
+\newcounter{cuadrocod}
+\newtcolorbox{cuadro}[2]{enhanced,breakable,colback=white,colframe=verde!70!black,boxrule=0.5pt,
+  arc=1pt,left=3pt,right=3pt,top=1pt,bottom=1pt,fonttitle=\small\bfseries,
+  title={Cuadro #1: #2},code={\refstepcounter{cuadrocod}}}
+\newcommand{\cod}[1]{Cuadro~\ref{cod:#1}}
+
+\input{tablas.tex}
+\newcommand{\URLweb}{\url{https://rpp-slogans-g7.veraejhonantony.workers.dev}}
+\newcommand{\URLevidencia}{\url{https://github.com/POR-DEFINIR}}
+\newcommand{\URLetiquetado}{\url{https://rpp-etiquetado.pages.dev}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- enunciado
+\includepdf[pages=-]{enunciado_examen.pdf}
+
+% ---------------------------------------------------------------- titulo
+\begin{center}
+{\LARGE\bfseries Identificación automática de slogans de marcas\\[2pt] en la transmisión en vivo de radio RPP}\\[10pt]
+{\large Analítica de Datos -- Examen Final 2026-II (Grupo \#)}\\[8pt]
+Bonifacio Cutipa, Jhosep Angel \quad
+Ccohuanqui Chancoaña, Gian Cristofer \quad
+Cordova Holguin, Abed Leonel \\
+Farfan Padilla, Bryan Percy \quad
+Vera Estela, Jhon Antony\\[4pt]
+Facultad de Ingeniería Industrial y de Sistemas -- Universidad Nacional de Ingeniería\\[2pt]
+21 de diciembre de 2026
+\end{center}
+
+\vspace{6pt}
+\begin{tcolorbox}[colback=verdeclaro!40,colframe=verde,boxrule=0.5pt,title=Resumen]
+Construimos un procedimiento completo para reconocer slogans de marcas en el streaming de RPP.
+Grabamos \textbf{24.97 horas} de audio en dos días (1.47 GB, 0 reconexiones), lo pasamos a WAV de 16 kHz y lo
+transcribimos con Whisper. Con las frases que más se repiten y una huella de audio encontramos los anuncios
+y elegimos \textbf{10 slogans} más la clase OTROS. Los 5 integrantes etiquetamos a mano \textbf{735 fragmentos}
+(883 etiquetas) en una página web propia; el kappa de Cohen entre dos personas fue \textbf{\KappaTodos}
+con todas las etiquetas y \textbf{\KappaSin} sin la opción ``no estoy seguro''. Elegimos bloques de
+\textbf{k = 1 s}, sacamos 70 atributos por bloque (estadísticas, FFT y MFCC) y entrenamos una red neuronal
+de 3 capas ocultas con k-fold por grupos y SMOTE. El modelo llegó a un F1 macro de \textbf{\FMacro},
+accuracy de \textbf{\Accuracy\%} y AUC de \textbf{\AucMacro}. Finalmente publicamos una página que escucha
+RPP en vivo y cuenta cada slogan en tiempo real: \URLweb.
+\end{tcolorbox}
+
+\textbf{Palabras clave:} audio, slogans, librosa, FFT, MFCC, etiquetado manual, kappa, red neuronal, tiempo real.
+
+% ---------------------------------------------------------------- 1
+\newpage
+\section{Introducción}
+Las marcas pagan por repetir su slogan en la radio, pero comprobar cuántas veces salió y cuánto duró
+normalmente se hace escuchando a mano. En este trabajo armamos un sistema que escucha la radio RPP
+por internet y, cada segundo, decide si está sonando uno de 10 slogans o ``otra cosa''.
+
+El trabajo tiene dos partes. La parte \textbf{fuera de línea} (grabar, buscar slogans, etiquetar,
+preparar datos y entrenar) se hace una sola vez. La parte \textbf{en línea} usa el modelo ya entrenado
+para clasificar el audio en vivo y mostrar los resultados en una página web.
+
+Todo el código está en Python; para el audio usamos la librería \textbf{librosa} \cite{librosa},
+para el modelo \textbf{scikit-learn} \cite{sklearn} y para el texto \textbf{Whisper} \cite{whisper}.
+
+% ---------------------------------------------------------------- 2
+\newpage
+\section{El problema}
+Tenemos una señal de audio continua (la radio en vivo) donde, de vez en cuando, aparece un slogan
+de 1 a 5 segundos. El resto del tiempo hay noticias, entrevistas, música u otros anuncios.
+El problema es: \textbf{dado un pedazo corto de audio, decir a qué slogan pertenece o si es OTROS},
+y hacerlo lo bastante rápido para seguir el ritmo de la radio.
+
+Lo que lo hace difícil:
+\begin{itemize}
+\item \textbf{Desbalance fuerte}: en 25 horas de radio, los slogans ocupan muy poco tiempo. En nuestro
+dataset, OTROS es el \textbf{84.8\%} de los bloques y el slogan más raro (Mibanco) solo el 0.4\%.
+\item \textbf{No hay etiquetas}: nadie nos da dónde está cada slogan; hay que escucharlos y marcarlos a mano.
+\item \textbf{Slogans cortos}: varios duran poco más de 1 segundo (Cáritas, Heyfit, Mibanco), así que el
+tamaño del bloque importa mucho.
+\item \textbf{Tiempo real}: cada bloque se tiene que clasificar en menos tiempo de lo que dura.
+\end{itemize}
+
+Es un problema de \textbf{clasificación supervisada multiclase} (11 clases) con clases desbalanceadas
+(la evidencia está en la Sección~\ref{sec:eda}).
+
+% ---------------------------------------------------------------- 3
+\newpage
+\section{Metodología de trabajo}\label{sec:metodo}
+La Figura~\ref{fig:metodo} resume los pasos. Los pasos 1 a 11 son fuera de línea; el paso 12 es en línea.
+Agregamos dos pasos que no estaban en el enunciado: la \textbf{búsqueda de candidatos} (paso 4) y
+la \textbf{página de etiquetado en grupo} (paso 5).
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=4mm and 5mm,
+ caja/.style={draw=verde,fill=verdeclaro!50,rounded corners=2pt,align=center,font=\footnotesize,minimum width=3.1cm,minimum height=9mm},
+ viva/.style={caja,fill=rojo!60,draw=red!60!black},
+ flecha/.style={-{Stealth[length=2mm]},verde!70!black,thick}]
+\node[caja](a){1. Adquisición\\streaming 25 h};
+\node[caja,right=of a](b){2. Almacenamiento\\AAC $\rightarrow$ WAV 16 kHz};
+\node[caja,right=of b](c){3. Transcripción\\Whisper};
+\node[caja,right=of c](d){4. Candidatos\\frases + huella};
+\node[caja,below=of d](e){5. Etiquetado manual\\5 personas, kappa};
+\node[caja,left=of e](f){6. Clases\\10 slogans + OTROS};
+\node[caja,left=of f](g){7. Segmentación\\k = 1 s};
+\node[caja,left=of g](h){8. Dataset\\estadísticas + FFT};
+\node[caja,below=of h](i){9. EDA y preparación\\ranking, IQR, escala};
+\node[caja,right=of i](j){10. Visualización\\PCA 3D, centroides};
+\node[caja,right=of j](k){11. Modelo\\k-fold, SMOTE, MLP};
+\node[viva,right=of k](l){12. Web en tiempo real\\(en línea)};
+\draw[flecha](a)--(b);\draw[flecha](b)--(c);\draw[flecha](c)--(d);\draw[flecha](d)--(e);
+\draw[flecha](e)--(f);\draw[flecha](f)--(g);\draw[flecha](g)--(h);\draw[flecha](h)--(i);
+\draw[flecha](i)--(j);\draw[flecha](j)--(k);\draw[flecha](k)--(l);
+\end{tikzpicture}
+\caption{Metodología. En verde, los pasos fuera de línea; en rojo, el paso en línea.}\label{fig:metodo}
+\end{figure}
+
+\textbf{1. Adquisición.} Leemos el streaming con una conexión HTTP y guardamos los bytes tal como llegan
+(AAC), cambiando de archivo cada hora. Así se ve cómo crece cada archivo y no perdemos audio si algo falla.
+
+\textbf{2. Almacenamiento.} Pasamos cada hora a WAV mono de 16 kHz con ffmpeg. 16 kHz alcanza para la voz
+(hasta 8 kHz, por el teorema de Nyquist) y ocupa la tercera parte que 44.1 kHz.
+
+\textbf{3. Transcripción.} Whisper \cite{whisper} convierte el audio a texto con la hora de cada palabra.
+El texto no se usa para entrenar; sirve para encontrar los slogans y para mostrar qué se dice en cada bloque.
+
+\textbf{4. Candidatos.} Un slogan es una frase que \emph{se repite igual} muchas veces. Buscamos
+secuencias de 5 palabras repetidas en el texto y luego, con una \textbf{huella de audio}, buscamos
+todas las veces que suena el mismo audio. La huella es el espectrograma mel en dB de la referencia
+y se compara con el audio de cada hora por \textbf{similitud coseno}:
+\[ \text{sim}(R, A_t) = \frac{\sum R \cdot A_t}{\lVert R\rVert\,\lVert A_t\rVert} \]
+donde $R$ es la huella del slogan y $A_t$ el pedazo de la hora que empieza en $t$. Si $\text{sim}\geq 0.85$
+lo marcamos como posible aparición. Es la misma idea de los sistemas de identificación de audio \cite{shazam}.
+
+\textbf{5. Etiquetado manual.} La huella solo \emph{sugiere}; la etiqueta la ponen personas. Cortamos
+fragmentos de 8 s y los subimos a una página web donde cada integrante escucha, elige el slogan
+(u OTROS) y marca con las teclas I y F dónde empieza y termina. Algunos fragmentos los escuchan dos
+personas para medir el acuerdo con el \textbf{kappa de Cohen} \cite{cohen}:
+\[ \kappa = \frac{p_o - p_e}{1 - p_e} \]
+donde $p_o$ es la proporción de veces que dos personas coinciden y $p_e$ la que se esperaría por azar.
+$\kappa = 1$ es acuerdo perfecto y $\kappa = 0$ es como tirar una moneda.
+
+\textbf{6. Clases.} Nos quedamos con los 10 slogans con más apariciones confirmadas y todo lo demás es OTROS.
+
+\textbf{7. Segmentación.} Cortamos el audio en bloques de $k$ segundos. Cada bloque toma la etiqueta del
+slogan si el slogan marcado cubre al menos la mitad del bloque; si no, es OTROS.
+
+\textbf{8. Dataset.} De cada bloque sacamos 70 atributos: 20 estadísticas en el tiempo, 12 en frecuencia con
+la FFT, 26 MFCC y 12 chroma (fórmulas en la Sección~\ref{sec:dataset}).
+
+\textbf{9. EDA y preparación.} Contamos las clases, hacemos un ranking de atributos con ANOVA F e
+información mutua, quitamos nulos y extremos (regla del rango intercuartil), normalizamos y codificamos la clase.
+
+\textbf{10. Visualización.} Proyectamos los datos con PCA a 3 componentes y medimos la distancia entre
+los centroides de cada clase.
+
+\textbf{11. Modelo.} Red neuronal MLP de 3 capas ocultas. Usamos \textbf{k-fold estratificado por grupos}
+(los bloques de un mismo anuncio van juntos al mismo fold) y \textbf{SMOTE} \cite{smote} solo dentro del
+entrenamiento. Probamos varias cantidades de neuronas en la capa del medio y evaluamos con 4 técnicas.
+
+\textbf{12. Web en tiempo real.} Un servidor lee el streaming, corta bloques de 1 s, saca los mismos
+atributos, los clasifica y muestra la línea de tiempo y las estadísticas.
+
+% ---------------------------------------------------------------- 4
+\newpage
+\section{Desarrollo de la solución}
+
+\subsection{Adquisición de datos}\label{sec:adq}
+El programa \texttt{p1\_grabar.py} (\cod{p1_grabar:mainProcess}) abre el streaming de RPP
+(\url{https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.audio}), lee bloques de 64 KB y los escribe
+en un archivo \texttt{.aac} nuevo cada hora. En un log (\texttt{evidencia/eventos.log}) anota con hora
+y milisegundos cada inicio, cierre de archivo y reconexión.
+
+\begin{table}[H]\centering\small
+\caption{Resumen de la grabación.}\label{tab:grab}
+\begin{tabular}{|l|l|l|r|r|r|}\hline
+\textbf{Tramo} & \textbf{Inicio} & \textbf{Fin} & \textbf{Archivos} & \textbf{Bytes} & \textbf{Reconexiones}\\\hline
+Día 1 & 15/12/2026 09:36:59.890 & 15/12/2026 21:37:00.192 & 12 & 704\,364\,544 & 0\\\hline
+Día 2 & 16/12/2026 01:31:47 & 16/12/2026 13:31:47.783 & 12 & 704\,364\,544 & 0\\\hline
+Hora extra & 16/12/2026 13:31:55 & 16/12/2026 14:30:01.180 & 1 & 56\,950\,784 & 0\\\hline
+\textbf{Total} & & & \textbf{25} & \textbf{1\,465\,679\,872} & \textbf{0}\\\hline
+\end{tabular}
+\end{table}
+
+Cada hora completa pesa unos 58.7 MB, o sea \textbf{130 kbit/s}, que es la tasa del streaming.
+En total son \textbf{24.97 horas}, el triple de las 8 horas que pide el examen. La hora extra se grabó
+para tener más apariciones de los slogans menos frecuentes.
+
+\begin{figure}[H]\centering
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas/01_inicio_grabacion_0938.jpg}\caption{Inicio día 1 (09:38).}\end{subfigure}\hfill
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas/07_fin_grabacion_2139.jpg}\caption{Fin día 1 (21:39).}\end{subfigure}
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas/03a_carpeta_audio_1053_10.6MB.jpg}\caption{10:53, el archivo va en 10.6 MB.}\end{subfigure}\hfill
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas/03b_carpeta_audio_1053_14.9MB.jpg}\caption{Segundos después, ya va en 14.9 MB.}\end{subfigure}
+\caption{Evidencia de la grabación del día 1: hora real en pantalla y crecimiento del archivo.}\label{fig:grab1}
+\end{figure}
+
+\begin{figure}[H]\centering
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_d2/01_inicio_grabacion_d2.png}\caption{Inicio día 2 (01:32).}\end{subfigure}\hfill
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_d2/02_avance_d2_0734.png}\caption{Avance 07:34.}\end{subfigure}
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_d2/03_avance_d2_1034.png}\caption{Avance 10:34.}\end{subfigure}\hfill
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_d2/04_fin_grabacion_d2_1335.png}\caption{Fin día 2 (13:35).}\end{subfigure}
+\caption{Evidencia de la grabación del día 2.}\label{fig:grab2}
+\end{figure}
+
+Luego \texttt{p2\_convertir.py} (\cod{p2_convertir:convertirArchivo}) pasa cada hora a WAV de 16 kHz y
+\texttt{p3\_transcribir.py} (\cod{p3_transcribir:transcribirArchivo}) la transcribe en la GPU con
+Whisper \texttt{small}, en unos 5 minutos por hora de audio.
+
+\subsection{Búsqueda de candidatos}\label{sec:cand}
+\texttt{p4\_candidatos.py} (\cod{p4_candidatos:ngramasRepetidos}) busca secuencias de 5 palabras que
+se repiten al menos 8 veces y separadas más de 60 s (para no contar una frase repetida en la misma
+conversación). Así salen frases como ``rpp confianza y credibilidad por todos los medios'' (60 veces en el
+texto del día 1). Para cada frase elegimos una aparición limpia como referencia
+(\cod{p4b_referencias:elegirReferencia}) y con la huella de audio (\cod{p4_candidatos:buscarPlantilla})
+buscamos todas sus apariciones en las 25 horas. Con eso armamos los fragmentos de 8 s que el grupo
+escuchó (\cod{p4c_fragmentos:mainProcess}): \emph{candidatos} (huella $\geq 0.85$), \emph{dudosos}
+(huella entre 0.6 y 0.85) y fragmentos \emph{al azar} para tener ejemplos variados de OTROS.
+
+\subsection{Segmentación de las señales y elección de k}\label{sec:k}
+Para elegir $k$ cortamos varios slogans con $k = 0.1, 0.5, 1, 2, 3, 4$ y $5$ s
+(\cod{p5_segmentar:ejemplosK}) y miramos la forma de onda, el espectrograma y el texto de cada bloque.
+La Tabla~\ref{tab:k} muestra el caso de Caja Arequipa (``saca tu crédito hoy'', 1.15 s) y las
+Figuras~\ref{fig:k_aqp} y \ref{fig:k_rpp} los espectrogramas.
+
+\begin{table}[H]\centering\small
+\caption{Texto de cada bloque para el slogan de Caja Arequipa según $k$ (de \texttt{figuras/p5\_CAJA\_AREQUIPA\_textos.csv}).}\label{tab:k}
+\begin{tabular}{|c|p{13.5cm}|}\hline
+\textbf{k (s)} & \textbf{Texto de los bloques (separados por $\vert$)}\\\hline
+0.1 & (vacío) $\vert$ (vacío) $\vert$ \dots \quad ningún bloque tiene una palabra completa\\\hline
+0.5 & saca $\vert$ tu crédito $\vert$ hoy. $\vert$ (vacío) $\vert$ Mamita,\\\hline
+\textbf{1} & \textbf{saca tu crédito $\vert$ hoy. $\vert$ Mamita, a ti que te}\\\hline
+2 & saca tu crédito hoy. $\vert$ Mamita, a ti que te encanta\dots\\\hline
+3 & saca tu crédito hoy. Mamita, a ti que te\\\hline
+4 & saca tu crédito hoy. Mamita, a ti que te encanta ingregir a tu\\\hline
+5 & saca tu crédito hoy. Mamita, a ti que te encanta ingregir a tu familia dándole más\\\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.32\linewidth]{../figuras/p5_CAJA_AREQUIPA_k0.5.png}\hfill
+\includegraphics[width=.32\linewidth]{../figuras/p5_CAJA_AREQUIPA_k1.png}\hfill
+\includegraphics[width=.32\linewidth]{../figuras/p5_CAJA_AREQUIPA_k3.png}
+\caption{Caja Arequipa con $k = 0.5$, $1$ y $3$ s (arriba la onda, abajo el espectrograma).}\label{fig:k_aqp}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.49\linewidth]{../figuras/p5_RPP_k0.1.png}\hfill
+\includegraphics[width=.49\linewidth]{../figuras/p5_RPP_k1.png}\\[3pt]
+\includegraphics[width=.49\linewidth]{../figuras/p5_RPP_k2.png}\hfill
+\includegraphics[width=.49\linewidth]{../figuras/p5_RPP_k4.png}
+\caption{Slogan de RPP con $k = 0.1, 1, 2$ y $4$ s.}\label{fig:k_rpp}
+\end{figure}
+
+\textbf{Por qué k = 1 s.}
+\begin{itemize}
+\item \textbf{Necesario}: con $k = 0.1$ s un bloque tiene 1\,600 muestras y ni una sílaba completa; el
+espectrograma casi no muestra estructura. Con $k = 0.5$ s ya aparecen palabras sueltas, pero un bloque
+puede caer en un silencio y quedar ``vacío''.
+\item \textbf{Suficiente}: con $k = 1$ s un bloque ya contiene un pedazo reconocible del slogan
+(``saca tu crédito'') y el patrón del espectrograma se repite igual en todas las apariciones (ver las
+Figuras de la Sección~\ref{sec:etq}).
+\item \textbf{No demasiado grande}: medimos la duración que el grupo marcó para cada slogan. La mediana va de
+\textbf{1.07 s} (Cáritas) y 1.26--1.47 s (Heyfit, Mibanco, Caja Arequipa) hasta 3.75 s (RPP). Con $k \geq 3$ s el
+bloque mezcla el slogan con el anuncio siguiente (``Mamita, a ti que te\dots'') y, con la regla de
+``cubrir al menos la mitad del bloque'', un slogan de 1.1 s nunca llegaría a ser etiqueta de un bloque de 3 s.
+\item \textbf{Tiempo real}: la web clasifica un bloque de 1 s en unos 30--130 ms, así que hay margen.
+\end{itemize}
+
+Con $k = 1$ s, \texttt{segmentarTodo} (\cod{p5_segmentar:segmentarTodo}) cortó \textbf{5\,160 bloques},
+solo de las zonas que el grupo escuchó (cortar las 25 horas completas darían unos 90\,000 archivos sin etiqueta).
+Cada bloque es un WAV de 32\,044 bytes en \texttt{segmentos/k1.0/}.
+
+\subsection{Definición de las clases}\label{sec:clases}
+De todos los anuncios que encontramos, nos quedamos con los 10 que tuvieron más apariciones confirmadas
+por el grupo. ASBANC (12), Head \& Shoulders (7), Apuesta Total (5) e InDrive (2) quedaron con muy pocos
+ejemplos y pasaron a OTROS. La Tabla~\ref{tab:clases} da la hora real de un ejemplo de cada clase
+(hora del archivo + segundo dentro del archivo, \cod{p11_figuras_informe:horaReal}).
+
+\begin{table}[H]\centering\scriptsize
+\caption{Slogans elegidos con la hora real (H:M:S:ms) de un ejemplo y las apariciones confirmadas por el grupo.}\label{tab:clases}
+\begin{tabular}{|l|p{5.4cm}|l|l|l|r|}\hline
+\textbf{Slogan} & \textbf{Descripción (lo que se escucha)} & \textbf{Archivo} & \textbf{Inicio} & \textbf{Término} & \textbf{Apar.}\\\hline
+\TablaSlogans
+\end{tabular}
+\end{table}
+
+\subsection{Etiquetado de las señales}\label{sec:etq}
+\textbf{Cómo lo hicimos.} Hicimos una página web propia (\URLetiquetado) con una base de datos en
+Supabase. Cada integrante entra con su nombre y el código del grupo, y la página le da un fragmento de 8 s
+que todavía le falta a alguien. La persona escucha el fragmento completo, ve su espectrograma y el texto
+de Whisper, elige qué escuchó entre 16 opciones (14 anuncios, OTROS y ``No estoy seguro''), marca con las
+teclas \textbf{I} y \textbf{F} dónde empieza y termina el slogan, y confirma. La página guarda el nombre,
+la hora, la etiqueta, las marcas y los segundos que escuchó. Las 883 etiquetas se exportan con
+\cod{p4d_cargar_supabase:exportar}.
+
+\begin{figure}[H]\centering
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_etiquetado/etiquetado_02.jpg}\caption{Avance del grupo y fragmento con el slogan de RPP.}\end{subfigure}\hfill
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_etiquetado/etiquetado_04.jpg}\caption{Caja Arequipa con las marcas I/F (3.77 s $\rightarrow$ 4.82 s).}\end{subfigure}
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_etiquetado/etiquetado_08.jpg}\caption{Inca Kola marcado (3.44 s $\rightarrow$ 5.79 s).}\end{subfigure}\hfill
+\begin{subfigure}{.49\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_etiquetado/etiquetado_12.jpg}\caption{Avance a las 15:53 del 17/12 (645 etiquetas).}\end{subfigure}
+\caption{Pantallazos del etiquetado (con la hora de Windows visible).}\label{fig:etq}
+\end{figure}
+
+\begin{figure}[H]\centering
+\begin{subfigure}{.32\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_etiquetado/etiquetado_06.jpg}\caption{Desde el celular.}\end{subfigure}\hfill
+\begin{subfigure}{.66\linewidth}\includegraphics[width=\linewidth]{../evidencia/capturas_etiquetado/etiquetado_10.jpg}\caption{Fragmento de noticias $\rightarrow$ OTROS.}\end{subfigure}
+\caption{Más evidencia del etiquetado.}\label{fig:etq2}
+\end{figure}
+
+\textbf{Cuánto etiquetó cada uno.} Bryan Farfan 216, Abed Cordova 183, Jhon Vera 179, Gian Ccohuanqui 176
+y Jhosep Bonifacio 129, en total \textbf{883 etiquetas sobre 735 fragmentos}.
+
+\textbf{Qué tan realista es el etiquetado.} Lo medimos con el kappa de Cohen sobre los fragmentos que
+escucharon dos personas sin ver la respuesta del otro (\cod{p6_etiquetar:kappaGrupo}):
+
+\begin{table}[H]\centering\small
+\caption{Acuerdo entre etiquetadores.}\label{tab:kappa}
+\begin{tabular}{|l|r|r|r|}\hline
+\textbf{Caso} & \textbf{Pares comparados} & \textbf{Acuerdo simple} & \textbf{Kappa de Cohen}\\\hline
+Todas las etiquetas & \ParesTodos & \AcuerdoTodos\% & \KappaTodos\\\hline
+Sin ``No estoy seguro'' & \ParesSin & \AcuerdoSin\% & \KappaSin\\\hline
+\end{tabular}
+\end{table}
+
+Según la escala de Landis y Koch \cite{landis}, \KappaTodos{} es un acuerdo ``considerable'' y \KappaSin{}
+es ``casi perfecto''. La diferencia se explica casi entera por una sola cosa: en varios fragmentos de radio
+normal (noticias, saludos de los locutores) se eligió ``No estoy seguro'' en lugar de OTROS. Cuando las dos
+personas eligieron una clase, \textbf{coincidieron en el 99\%} de los casos. O sea, los slogans se reconocen
+sin dudas; la confusión estuvo solo en cómo usar la opción de duda.
+
+La \textbf{etiqueta final} de cada fragmento es la que más se repite sin contar ``No estoy seguro''; si hay
+empate entre dos slogans gana el que coincide con la huella; si solo hay ``No estoy seguro'', el fragmento
+no se usa (\cod{p6_etiquetar:consenso}). La zona del slogan es la mediana de las marcas I/F.
+
+\textbf{Renombrado de archivos.} Cada bloque de 1 s se copia a \texttt{segmentos\_etiquetados/} con el
+nombre \texttt{ETIQUETA\_\_archivo.wav} (\cod{p6_etiquetar:etiquetarSegmentos}); la Figura~\ref{fig:nombres}
+muestra los nombres por slogan.
+
+\begin{figure}[H]\centering
+\includegraphics[width=.92\linewidth]{../evidencia/capturas_segmentos/nombres_archivos_por_slogan.png}
+\caption{Archivos renombrados con su etiqueta: 5\,160 bloques de 1 s (fecha y hora arriba).}\label{fig:nombres}
+\end{figure}
+
+\textbf{Cuadro de muestras.} La Tabla~\ref{tab:muestras} da el nombre del archivo y el texto de 10 muestras
+de cada slogan, y las Figuras~\ref{fig:muestras_RPP} a \ref{fig:muestras_MIBANCO} sus espectrogramas
+(\cod{p11_figuras_informe:cuadroMuestras}). Se ve que el patrón del espectrograma de cada slogan se repite
+casi idéntico en las 10 muestras, aunque sean de horas y días distintos: es evidencia de que el etiquetado es real.
+
+{\scriptsize
+\begin{longtable}{|c|p{6.3cm}|p{8.3cm}|}
+\caption{Diez muestras por slogan: nombre del archivo (bloque de 1 s) y texto de Whisper.}\label{tab:muestras}\\\hline
+\textbf{M} & \textbf{Nombre del archivo} & \textbf{Texto}\\\hline\endfirsthead
+\hline\textbf{M} & \textbf{Nombre del archivo} & \textbf{Texto}\\\hline\endhead
+\TablaMuestras
+\end{longtable}}
+
+\newcommand{\figmuestra}[1]{\begin{figure}[H]\centering\includegraphics[width=\linewidth]{../figuras/p11_muestras_#1.png}\caption{Espectrogramas de 10 muestras de \texttt{\detokenize{#1}}.}\label{fig:muestras_#1}\end{figure}}
+\figmuestra{RPP}\figmuestra{MINSA_DENGUE}\figmuestra{INCA_KOLA}\figmuestra{PLUS_ENERGIA}\figmuestra{CAJA_AREQUIPA}
+\figmuestra{CAJA_ICA}\figmuestra{CARITAS}\figmuestra{INNOVA_SCHOOLS}\figmuestra{HEYFIT}\figmuestra{MIBANCO}
+
+\subsection{Preparación del dataset}\label{sec:dataset}
+De cada bloque $x[n]$, $n = 0,\dots,N-1$ ($N = 16\,000$ muestras) sacamos 70 atributos
+(\cod{p7_atributos:atributosSegmento}).
+
+\textbf{a) 20 estadísticas en el tiempo} (\cod{p7_atributos:estadisticasTiempo}):
+media $\mu = \frac1N\sum x[n]$; desviación $\sigma = \sqrt{\frac1N\sum (x[n]-\mu)^2}$; varianza $\sigma^2$;
+mínimo; máximo; rango; RMS $= \sqrt{\frac1N\sum x[n]^2}$; media del valor absoluto; asimetría
+$\frac1N\sum\big(\frac{x[n]-\mu}{\sigma}\big)^3$; curtosis $\frac1N\sum\big(\frac{x[n]-\mu}{\sigma}\big)^4 - 3$;
+cuartiles Q1, mediana, Q3 y rango intercuartil; factor de cresta $\max|x|/\text{RMS}$; energía $\sum x[n]^2$;
+entropía de la energía $-\sum_j p_j\log_2 p_j$ (con $p_j$ la energía de cada uno de 20 pedazos dividida entre
+la total); media y desviación de la tasa de cruces por cero (ZCR); y proporción de muestras en silencio ($|x| < 0.01$).
+
+\textbf{b) 12 atributos en frecuencia con la FFT} (\cod{p7_atributos:atributosFFT}): calculamos
+$X[k] = \sum_{n} x[n]\,w[n]\,e^{-j2\pi kn/N}$ con ventana de Hann $w[n]$, la potencia $P[k] = |X[k]|^2$ y su
+versión normalizada $\hat P[k] = P[k]/\sum P$. Con eso: centroide $f_c = \sum f_k \hat P[k]$; ancho de banda
+$\sqrt{\sum (f_k - f_c)^2 \hat P[k]}$; rolloff 85\% (frecuencia que deja abajo el 85\% de la energía);
+planitud $\exp(\overline{\ln P})/\overline{P}$; frecuencia dominante $f_{\arg\max P}$; entropía espectral
+$-\sum \hat P\log_2\hat P$; y la fracción de energía en 6 bandas (0--250, 250--500, 500--1k, 1k--2k, 2k--4k y 4k--8k Hz).
+
+\textbf{c) 38 atributos de librosa} (\cod{p7_atributos:atributosMFCC}): media y desviación de 13 MFCC
+(coeficientes cepstrales en escala mel, que resumen la ``forma'' del espectro como la oye el oído) y la media
+de 12 chroma (energía de cada nota musical, útil para los jingles).
+
+La Tabla~\ref{tab:ejemplo} muestra valores reales de un bloque de cada clase. Ya se notan diferencias: por
+ejemplo, el rolloff de Innova Schools (5\,193 Hz) es más de 10 veces el de Inca Kola (462 Hz), porque el
+primero es voz con mucho brillo y el segundo un jingle con graves.
+
+\begin{table}[H]\centering\scriptsize
+\caption{Ejemplo numérico de 11 atributos para un bloque de cada clase (\texttt{resultados/p11\_ejemplo\_atributos.csv}).}\label{tab:ejemplo}
+\begin{tabular}{|l|*{11}{r|}}\hline
+\TablaEjemplo
+\end{tabular}
+\end{table}
+
+El dataset final (\texttt{dataset\_k1.0.csv}, \cod{p7_atributos:construirDataset}) tiene
+\textbf{5\,160 filas y 70 atributos}. La Figura~\ref{fig:hist} muestra los histogramas de las dos variables
+más significativas, para cada slogan frente a OTROS.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{../figuras/p11_histogramas_por_slogan.png}
+\caption{Histogramas de \texttt{mfcc11\_media} y \texttt{t\_max} (las 2 primeras del ranking) por slogan.}\label{fig:hist}
+\end{figure}
+
+\subsection{EDA}\label{sec:eda}
+\textbf{Tipo de modelo.} La variable objetivo es una de 11 categorías sin orden y la conocemos para cada bloque
+(etiquetado manual): es \textbf{clasificación supervisada multiclase}. La Tabla~\ref{tab:conteo} muestra que
+está \textbf{muy desbalanceada}: OTROS es 190 veces más frecuente que Mibanco. Por eso usamos F1 macro (pesa
+igual a cada clase) y SMOTE.
+
+\begin{table}[H]\centering\small
+\caption{Bloques por clase en el dataset.}\label{tab:conteo}
+\begin{tabular}{|l|r|r|}\hline
+\textbf{Clase} & \textbf{Bloques} & \textbf{\%}\\\hline
+\TablaConteo
+\end{tabular}
+\end{table}
+
+\textbf{Ranking de atributos} (\cod{p8_eda_pca:rankingAtributos}). Ordenamos los 70 atributos con dos medidas:
+el estadístico F del ANOVA (cuánto cambia la media entre clases comparado con la variación dentro de cada clase)
+y la información mutua (cuánto reduce la incertidumbre sobre la clase). La Tabla~\ref{tab:ranking} da el top 15
+por el puesto promedio. Dominan los MFCC y los atributos de forma del espectro (rolloff, planitud, ancho de banda).
+
+\begin{table}[H]\centering\small
+\caption{Top 15 de atributos (\texttt{resultados/p8\_ranking\_atributos.csv}).}\label{tab:ranking}
+\begin{tabular}{|r|l|r|r|r|r|}\hline
+\textbf{\#} & \textbf{Atributo} & \textbf{F ANOVA} & \textbf{p-valor} & \textbf{Info. mutua} & \textbf{Puesto prom.}\\\hline
+\TablaRanking
+\end{tabular}
+\end{table}
+
+\subsection{Preparación de datos}\label{sec:prep}
+En \cod{p8_eda_pca:prepararDatos}:
+\begin{itemize}
+\item \textbf{Nulos}: 0 filas con valores nulos (todos los atributos se pueden calcular en cualquier bloque).
+\item \textbf{Extremos}: un valor es extremo si está fuera de $[Q_1 - 3\,IQR,\; Q_3 + 3\,IQR]$. Usamos 3 y no 1.5
+porque el audio tiene colas largas y no queremos borrar slogans buenos. Quitamos la fila si tiene extremos en más
+del 10\% de sus atributos: \textbf{36 de 5\,160 filas} (0.7\%).
+\item \textbf{Normalización}: $z = (x - \mu)/\sigma$ con \texttt{StandardScaler}. Dentro del k-fold el escalador
+se ajusta solo con el train de cada fold.
+\item \textbf{Encoder}: la clase pasa a números 0--10 con \texttt{LabelEncoder}; los atributos ya son numéricos.
+\end{itemize}
+
+\textbf{Sobre la afirmación} ``dado que estas características no aportan suficiente información para que
+INDIVIDUALMENTE logren la diferenciación, no es necesario aplicar procedimientos de selección de atributos''.
+La primera parte es cierta: entrenamos un árbol con \emph{un solo} atributo a la vez (\cod{p8_eda_pca:poderIndividual})
+y el mejor llega a un F1 macro de apenas \textbf{0.126} (Tabla~\ref{tab:individual}); con 11 clases, adivinar
+siempre OTROS da 0.08. Pero la conclusión \textbf{no se sigue}: que ninguno sirva solo no quiere decir que todos
+sirvan igual juntos. El ranking muestra que el F del mejor atributo (64.7) es varias veces el de los últimos, y
+varios atributos dicen casi lo mismo (por ejemplo varianza, desviación y RMS). Nosotros mantuvimos los 70 porque
+la red neuronal combina atributos y aguanta la redundancia, pero sí usamos el ranking para entender el problema;
+con un modelo más simple, la selección de atributos sí sería necesaria.
+
+\begin{table}[H]\centering\small
+\caption{Los 5 atributos con mayor poder individual (árbol de profundidad 4, F1 macro con 5 folds).}\label{tab:individual}
+\begin{tabular}{|l|r|}\hline
+\textbf{Atributo} & \textbf{F1 macro solo}\\\hline
+\TablaIndividual
+\end{tabular}
+\end{table}
+
+\textbf{Atributos que mejor explican la clase}: \texttt{mfcc11\_media}, \texttt{t\_max}, \texttt{f\_rolloff85},
+\texttt{mfcc2\_media}, \texttt{mfcc1\_media}, \texttt{mfcc8\_media}, \texttt{f\_planitud}, \texttt{t\_rango},
+\texttt{f\_ancho\_banda} y \texttt{t\_q25}.
+
+\subsection{Visualización de patrones}\label{sec:pca}
+Con PCA (\cod{p8_eda_pca:visualizarPCA}) proyectamos los 70 atributos normalizados a 3 componentes, que juntas
+explican el \textbf{39.3\%} de la varianza (18.1\%, 11.7\% y 9.5\%).
+
+\begin{figure}[H]\centering
+\includegraphics[width=.72\linewidth]{../figuras/p8_pca3d.png}
+\caption{Bloques proyectados en las 3 primeras componentes principales.}\label{fig:pca}
+\end{figure}
+
+\textbf{¿Hay separabilidad?} Parcial. OTROS forma una nube grande en el centro (su centroide está casi en el
+origen) y los slogans salen hacia afuera, cada uno en una dirección distinta. Pero con solo el 39\% de la varianza
+hay mucho solapamiento: la separación completa necesita las otras dimensiones, que es lo que aprovecha la red.
+
+\begin{table}[H]\centering\tiny
+\setlength{\tabcolsep}{2.5pt}
+\caption{Centroide 3D de cada clase y distancia euclidiana entre centroides. En rojo, los pares más cercanos
+($\leq 2$, se pueden confundir); en verde, los más lejanos ($\geq 6$, difícil confundirlos).}\label{tab:centroides}
+\begin{tabular}{|l|c|*{11}{r|}}\hline
+\TablaCentroides
+\end{tabular}
+\end{table}
+
+\textbf{Dónde hay cercanía.} Caja Ica--Mibanco (1.49), Caja Arequipa--Heyfit (1.49) y Mibanco--Plus Energía (1.50):
+los tres primeros son anuncios de entidades financieras con locutor y fondo musical parecido. También OTROS--RPP (1.76):
+el slogan de RPP lo dicen voces de la misma radio, con el mismo sonido que las noticias.
+\textbf{Dónde hay separación.} Caja Arequipa--Inca Kola (7.09), Inca Kola--MINSA (6.95) e Innova--MINSA (6.41):
+Inca Kola es un jingle cantado con muchos graves y MINSA un locutor serio sin música, así que es difícil confundirlos.
+
+\subsection{Entrenamiento del modelo}\label{sec:modelo}
+\textbf{k-fold por grupos} (\cod{p9_modelo:validacionCruzada}). Usamos \texttt{StratifiedGroupKFold} con 6 folds:
+cada fold mantiene la proporción de clases (estratificado) y los bloques de una misma emisión del anuncio van
+juntos al mismo fold (grupos). Si no lo hiciéramos, el bloque 1 de un anuncio podría estar en train y el bloque 2
+en test, y el modelo ``recordaría'' el audio en vez de aprender el patrón.
+
+\textbf{Sobremuestreo} (\cod{p9_modelo:metaSmote}). Dentro del train de cada fold aplicamos SMOTE \cite{smote}:
+crea filas sintéticas de un slogan interpolando entre una fila y uno de sus 5 vecinos más cercanos de la misma
+clase, $x_{\text{nuevo}} = x_i + \lambda (x_{\text{vecino}} - x_i)$, con $\lambda \in [0,1]$ al azar. Subimos cada
+slogan a 1\,200 filas; nunca se aplica al test.
+
+\textbf{Red neuronal} (\cod{p9_modelo:crearRed}). MLP con \textbf{3 capas ocultas} 128 $\rightarrow$ $n$
+$\rightarrow$ 64, activación ReLU, salida softmax de 11 neuronas, optimizador Adam, regularización
+$\alpha = 10^{-3}$ y parada temprana (15\% de validación, 20 épocas sin mejora).
+
+\textbf{Neuronas de la capa intermedia} (\cod{p9_modelo:barridoNeuronas}). Probamos $n \in \{8, 16, 32, 64, 128, 256\}$
+con el k-fold completo y elegimos el $n$ más pequeño cuyo F1 macro esté a menos de una desviación estándar del mejor
+(red más simple con el mismo rendimiento). Se eligió \textbf{n = \NeuronasElegidas}.
+
+\begin{table}[H]\centering\small
+\caption{Barrido de neuronas en la capa del medio (F1 macro en 6 folds).}\label{tab:barrido}
+\begin{tabular}{|r|r|r|r|}\hline
+\textbf{Neuronas} & \textbf{F1 macro medio} & \textbf{Desv. estándar} & \textbf{Segundos}\\\hline
+\TablaBarrido
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.6\linewidth]{../figuras/p9_barrido_neuronas.png}
+\caption{F1 macro según las neuronas de la capa del medio.}\label{fig:barrido}
+\end{figure}
+
+\subsection{Verificación de resultados}\label{sec:verif}
+Evaluamos las predicciones fuera de fold (cada bloque predicho por el modelo que no lo vio) con 4 técnicas
+(\cod{p9_modelo:evaluar}): \textbf{matriz de confusión}, \textbf{precisión / recall / F1 por clase},
+\textbf{ROC-AUC uno contra todos} y \textbf{gráfico de ganancia (lift)}.
+
+\begin{table}[H]\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Matriz de confusión (filas: clase real; columnas: predicha). Verde: aciertos; rojo: 10 o más errores.}\label{tab:confusion}
+\begin{tabular}{|l|*{11}{r|}}\hline
+\TablaConfusion
+\end{tabular}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Métricas por clase.}\label{tab:reporte}
+\begin{tabular}{|l|r|r|r|r|r|}\hline
+\textbf{Clase} & \textbf{Precisión} & \textbf{Recall} & \textbf{F1} & \textbf{AUC} & \textbf{Bloques}\\\hline
+\TablaReporte
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.62\linewidth]{../figuras/p9_ganancia.png}
+\caption{Gráfico de ganancia: qué fracción de los bloques de cada slogan se encuentra revisando primero los bloques con mayor probabilidad.}\label{fig:ganancia}
+\end{figure}
+
+\textbf{¿Son congruentes?} Sí. Las cuatro técnicas cuentan la misma historia: (1) el AUC es alto en todas las
+clases (promedio \AucMacro), es decir, el modelo casi siempre le da más probabilidad al slogan correcto;
+(2) las clases con F1 más bajo en la tabla son las que tienen menos ejemplos y las que en el PCA estaban más
+cerca de otras (Mibanco, cerca de Caja Ica y Plus); (3) en la matriz de confusión la mayoría de errores son
+slogans confundidos con OTROS y no slogans confundidos entre sí; y (4) la curva de ganancia sube rápido para
+todos los slogans. Accuracy (\Accuracy\%) es más alto que F1 macro (\FMacro) porque OTROS domina el dataset.
+
+\textbf{Falsas alarmas.} Para la web lo que más importa es no ``inventar'' slogans en la radio normal. Medimos
+qué fracción de bloques OTROS tiene algún slogan con probabilidad mayor o igual a un umbral: \FaCinco\% con 0.5,
+\FaOcho\% con 0.8, \FaNueve\% con 0.9 y \FaNoventaCinco\% con 0.95. Por eso la web usa umbral 0.8 y además
+pide al menos 2 bloques seguidos.
+
+\subsection{Visualización de resultados: página web en tiempo real}\label{sec:web}
+\texttt{p10\_web.py} (\cod{p10_web:hiloRadio}) corre en un servidor: un hilo lee el streaming con ffmpeg
+(16 kHz mono), corta bloques de 1 s, saca los mismos 70 atributos (\cod{p7_atributos:atributosSegmento}), los
+normaliza con el mismo escalador y los clasifica con la red (\cod{p10_web:clasificarBloque}). La regla para contar
+(\cod{p10_web:registrar}):
+\begin{itemize}
+\item un bloque sugiere un slogan si su probabilidad es $\geq 0.8$;
+\item los bloques del mismo slogan separados por menos de 4 s forman \textbf{una sola aparición}, para que un
+anuncio no se cuente dos o tres veces si en medio un bloque salió OTROS;
+\item la aparición se confirma si tiene al menos 2 bloques, y se guarda su audio para poder verificarla.
+\end{itemize}
+La página (Figura~\ref{fig:web}) permite escuchar la radio, ver la línea de tiempo de cada bloque, la clase
+asignada automáticamente y las estadísticas de veces y tiempo de cada slogan desde que se inició.
+Dirección: \URLweb.
+
+\begin{figure}[H]\centering
+\includegraphics[width=.92\linewidth]{../evidencia/capturas_web/web_tiempo_real.png}
+\caption{Página web en tiempo real.}\label{fig:web}
+\end{figure}
+
+% ---------------------------------------------------------------- 5
+\newpage
+\section{Resultados}
+\begin{table}[H]\centering\small
+\caption{Resultado de cada paso de la metodología.}\label{tab:resultados}
+\begin{tabular}{|p{3.6cm}|p{9.6cm}|p{2.6cm}|}\hline
+\textbf{Paso} & \textbf{Resultado} & \textbf{Evidencia}\\\hline
+1--2. Adquisición y almacenamiento & 25 archivos, 24.97 h, 1\,465.7 MB, 0 reconexiones; 25 WAV de 16 kHz & Sec.~\ref{sec:adq}, Tabla~\ref{tab:grab}\\\hline
+3. Transcripción & 25 horas con la hora de cada palabra, $\approx$5 min por hora en GPU & Sec.~\ref{sec:adq}\\\hline
+4. Candidatos & 14 anuncios encontrados por texto repetido + huella & Sec.~\ref{sec:cand}\\\hline
+5. Etiquetado & 735 fragmentos, 883 etiquetas de 5 personas; $\kappa$ = \KappaTodos{} (\KappaSin{} sin ``no seguro'') & Sec.~\ref{sec:etq}, Tabla~\ref{tab:kappa}\\\hline
+6. Clases & 10 slogans + OTROS, de 13 a 87 apariciones confirmadas por slogan & Tabla~\ref{tab:clases}\\\hline
+7. Segmentación & k = 1 s, 5\,160 bloques renombrados con su etiqueta & Sec.~\ref{sec:k}, Fig.~\ref{fig:nombres}\\\hline
+8. Dataset & 5\,160 filas $\times$ 70 atributos (20 tiempo + 12 FFT + 38 librosa) & Sec.~\ref{sec:dataset}\\\hline
+9. EDA y preparación & 0 nulos, 36 filas extremas quitadas, mejor atributo solo F1 = 0.126 & Sec.~\ref{sec:eda}, \ref{sec:prep}\\\hline
+10. PCA & 39.3\% de varianza en 3D; distancias de 1.49 a 7.09 entre centroides & Tabla~\ref{tab:centroides}\\\hline
+11. Modelo & MLP 128-\NeuronasElegidas-64; F1 macro \FMacro, accuracy \Accuracy\%, AUC \AucMacro & Sec.~\ref{sec:modelo}, \ref{sec:verif}\\\hline
+12. Web & clasifica 1 s de audio en 30--130 ms; cuenta apariciones y guarda su audio & Sec.~\ref{sec:web}\\\hline
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- 6
+\newpage
+\section{Conclusiones}
+\begin{enumerate}
+\item \textbf{Adquisición:} el streaming fue estable: 24.97 horas en 25 archivos con \textbf{0 reconexiones} y una
+tasa constante de 130 kbit/s (cada hora pesó entre 58.57 y 58.82 MB). \emph{(Sec.~\ref{sec:adq}, Tabla~\ref{tab:grab})}
+\item \textbf{Candidatos:} buscar frases repetidas en el texto y confirmarlas con la huella de audio redujo el trabajo
+de escucha: en lugar de escuchar 25 horas (90\,000 s), el grupo escuchó 735 fragmentos de 8 s (5\,880 s), es decir
+el \textbf{6.5\%} del audio. \emph{(Sec.~\ref{sec:cand})}
+\item \textbf{Etiquetado:} los slogans se reconocen sin ambigüedad: cuando dos personas eligieron una clase coincidieron
+en el \textbf{\AcuerdoSin\%} de los casos ($\kappa$ = \KappaSin). El acuerdo general bajó a $\kappa$ = \KappaTodos{} solo
+por el uso de ``No estoy seguro'' en radio normal; aprendimos que esa opción debe explicarse mejor antes de empezar.
+\emph{(Sec.~\ref{sec:etq}, Tabla~\ref{tab:kappa})}
+\item \textbf{Elección de k:} k = 1 s es el tamaño que conserva los slogans cortos: la mediana de duración marcada va
+de 1.07 s a 3.75 s; con $k \geq 3$ s el bloque mezcla el slogan con el anuncio siguiente. \emph{(Sec.~\ref{sec:k}, Tabla~\ref{tab:k})}
+\item \textbf{Atributos:} ningún atributo sirve solo (el mejor llega a F1 = 0.126), pero juntos sí: la red llega a
+F1 = \FMacro, es decir, \textbf{la combinación multiplica por más de 6} el poder del mejor atributo individual.
+\emph{(Sec.~\ref{sec:prep}, Tabla~\ref{tab:individual})}
+\item \textbf{Visualización:} los slogans financieros (Caja Ica, Mibanco, Plus, Caja Arequipa) están a menos de 1.6
+unidades entre sí en el PCA, mientras que Inca Kola y MINSA están a 6.95; los errores del modelo siguen ese mismo patrón.
+\emph{(Sec.~\ref{sec:pca}, Tabla~\ref{tab:centroides})}
+\item \textbf{Modelo:} el k-fold por grupos con SMOTE dio F1 macro \FMacro{} y AUC \AucMacro; más neuronas en la capa
+del medio no mejoraron de forma clara (todas las configuraciones dentro de una desviación), así que basta una red
+pequeña. \emph{(Sec.~\ref{sec:modelo}, Tabla~\ref{tab:barrido})}
+\item \textbf{Tiempo real:} clasificar 1 s de audio toma entre 30 y 130 ms (3\% a 13\% del tiempo disponible), así que
+el sistema puede seguir a la radio sin atrasarse. \emph{(Sec.~\ref{sec:web})}
+\end{enumerate}
+
+% ---------------------------------------------------------------- 7
+\newpage
+\section{Recomendaciones}
+\begin{enumerate}
+\item \textbf{Más ejemplos de OTROS de todo el día.} Al probar la web de noche (programa de humor y conversación)
+aparecieron detecciones falsas que no se veían en el k-fold, porque los fragmentos etiquetados son sobre todo de
+noticias. \emph{Viabilidad}: los bloques lejos de cualquier detección de la huella son OTROS casi seguro; tomar
+1\,000 bloques más de cada franja horaria y revisar una muestra a mano cuesta poco (el etiquetado de un fragmento
+de OTROS tomó una mediana de 13 s por persona).
+\item \textbf{Usar la huella de audio junto con la red.} La huella encontró las apariciones con similitud $\geq 0.85$
+casi sin errores. \emph{Viabilidad}: en la web se puede calcular la similitud del bloque con la referencia del slogan
+que propone la red y confirmar solo si ambas coinciden; la huella de un bloque de 1 s se calcula en milisegundos.
+\item \textbf{Ventanas con traslape.} Hoy los bloques no se traslapan; con un salto de 0.5 s cada slogan corto tendría
+el doble de bloques y la regla de ``2 bloques seguidos'' sería más fácil de cumplir. \emph{Viabilidad}: duplica el
+cálculo (de 30--130 ms a 60--260 ms por segundo), que sigue dentro del tiempo real.
+\item \textbf{Un modelo que vea el espectrograma completo.} Una red convolucional sobre el espectrograma mel podría
+aprender el ``dibujo'' del slogan que se ve en las Figuras de muestras. \emph{Viabilidad}: ya tenemos los 5\,160 bloques
+etiquetados; se entrena en la misma GPU que usamos para Whisper.
+\end{enumerate}
+
+% ---------------------------------------------------------------- 8
+\newpage
+\begin{thebibliography}{9}
+\bibitem{librosa} McFee, B., Raffel, C., Liang, D., Ellis, D., McVicar, M., Battenberg, E. y Nieto, O. (2015).
+\emph{librosa: Audio and Music Signal Analysis in Python}. Proceedings of the 14th Python in Science Conference. \url{https://librosa.org/doc/latest/}
+\bibitem{sklearn} Pedregosa, F. et al. (2011). \emph{Scikit-learn: Machine Learning in Python}. Journal of Machine Learning Research, 12, 2825--2830.
+\bibitem{whisper} Radford, A., Kim, J. W., Xu, T., Brockman, G., McLeavey, C. y Sutskever, I. (2023). \emph{Robust Speech Recognition via Large-Scale Weak Supervision}. ICML.
+\bibitem{shazam} Wang, A. (2003). \emph{An Industrial-Strength Audio Search Algorithm}. ISMIR.
+\bibitem{cohen} Cohen, J. (1960). \emph{A Coefficient of Agreement for Nominal Scales}. Educational and Psychological Measurement, 20(1), 37--46.
+\bibitem{landis} Landis, J. R. y Koch, G. G. (1977). \emph{The Measurement of Observer Agreement for Categorical Data}. Biometrics, 33(1), 159--174.
+\bibitem{smote} Chawla, N. V., Bowyer, K. W., Hall, L. O. y Kegelmeyer, W. P. (2002). \emph{SMOTE: Synthetic Minority Over-sampling Technique}. Journal of Artificial Intelligence Research, 16, 321--357.
+\end{thebibliography}
+
+\textbf{Enlaces del trabajo}
+\begin{itemize}
+\item Página web en tiempo real: \URLweb
+\item Evidencia y resultados de cada paso (código, logs, tablas, figuras): \URLevidencia
+\item Página de etiquetado del grupo: \URLetiquetado
+\end{itemize}
+
+% ---------------------------------------------------------------- 9
+\newpage
+\section*{Código fuente}
+\addcontentsline{toc}{section}{Código fuente}
+Cada función está en un cuadro numerado. El programa principal es \texttt{mainProcess} de \texttt{main.py}
+(\cod{main:mainProcess}), que llama a los sub-procedimientos de cada paso.
+\input{codigo.tex}
+
+\end{document}

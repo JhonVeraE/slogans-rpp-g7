@@ -1,0 +1,27 @@
+slogan,k,inicio,fin,texto
+MIBANCO,0.1,15.0,15.1,cercana.
+MIBANCO,0.1,15.2,15.3,
+MIBANCO,0.1,15.4,15.5,
+MIBANCO,0.1,15.7,15.8,"Banco,"
+MIBANCO,0.1,15.9,16.0,
+MIBANCO,0.1,16.2,16.3,
+MIBANCO,0.1,16.4,16.5,respaldo
+MIBANCO,0.1,16.6,16.7,
+MIBANCO,0.1,16.9,17.0,
+MIBANCO,0.1,17.1,17.2,
+MIBANCO,0.1,17.4,17.5,
+MIBANCO,0.1,17.6,17.7,
+MIBANCO,0.5,15.0,15.5,cercana.
+MIBANCO,0.5,15.5,16.0,"Mi Banco,"
+MIBANCO,0.5,16.0,16.5,con respaldo
+MIBANCO,0.5,16.5,17.0,de
+MIBANCO,0.5,17.0,17.5,KrediCorp.
+MIBANCO,0.5,17.5,18.0,Más información
+MIBANCO,1,15.0,16.0,"cercana. Mi Banco,"
+MIBANCO,1,16.0,17.0,con respaldo de
+MIBANCO,1,17.0,18.0,KrediCorp. Más información
+MIBANCO,2,15.0,17.0,"cercana. Mi Banco, con respaldo de"
+MIBANCO,2,17.0,19.0,KrediCorp. Más información en www .mibanco
+MIBANCO,3,15.0,18.0,"cercana. Mi Banco, con respaldo de KrediCorp. Más información"
+MIBANCO,4,15.0,19.0,"cercana. Mi Banco, con respaldo de KrediCorp. Más información en www .mibanco"
+MIBANCO,5,15.0,20.0,"cercana. Mi Banco, con respaldo de KrediCorp. Más información en www .mibanco .com .p"

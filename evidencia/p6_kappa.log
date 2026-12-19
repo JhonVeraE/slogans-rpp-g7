@@ -1,0 +1,20 @@
+883 etiquetas de 5 personas
+Counter({'Bryan Farfan': 216, 'Cordova Holguin Abed Leonel': 183, 'Jhon Vera Estela': 179, 'Gian Cristofer Ccohuanqui Chancoaña': 176, 'JHOSEP ANGEL BONIFACIO CUTIPA': 129})
+
+== kappa (todas las etiquetas) ==
+150 pares de etiquetas   acuerdo simple = 0.800   kappa de Cohen = 0.722
+   Bryan Farfan       vs Jhon Vera Estela   n= 10 acuerdo=0.90 kappa=0.71
+   Cordova Holguin Ab vs Gian Cristofer Cco n= 70 acuerdo=0.63 kappa=0.53
+   Cordova Holguin Ab vs Jhon Vera Estela   n=  6 acuerdo=0.50 kappa=0.42
+   Gian Cristofer Cco vs JHOSEP ANGEL BONIF n=  7 acuerdo=1.00 kappa=1.00
+   JHOSEP ANGEL BONIF vs Jhon Vera Estela   n= 54 acuerdo=1.00 kappa=1.00
+
+== kappa (sin NO_SEGURO) ==
+121 pares de etiquetas   acuerdo simple = 0.992   kappa de Cohen = 0.988
+   Bryan Farfan       vs Jhon Vera Estela   n= 10 acuerdo=0.90 kappa=0.71
+   Cordova Holguin Ab vs Gian Cristofer Cco n= 44 acuerdo=1.00 kappa=1.00
+   Gian Cristofer Cco vs JHOSEP ANGEL BONIF n=  7 acuerdo=1.00 kappa=1.00
+   JHOSEP ANGEL BONIF vs Jhon Vera Estela   n= 54 acuerdo=1.00 kappa=1.00
+
+== etiqueta final por fragmento ==
+[('OTROS', 416), ('RPP', 87), ('MINSA_DENGUE', 24), ('INCA_KOLA', 23), ('PLUS_ENERGIA', 21), ('CAJA_AREQUIPA', 20), ('CAJA_ICA', 18), ('CARITAS', 16), ('INNOVA_SCHOOLS', 15), ('HEYFIT', 14), ('MIBANCO', 13), ('ASBANC', 12), ('HEAD_SHOULDERS', 7), ('APUESTA_TOTAL', 5), ('INDRIVE', 2)]

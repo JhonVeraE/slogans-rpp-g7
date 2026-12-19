@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slogans en RPP en tiempo real · Grupo 7</title>
+<meta name="description" content="Detección automática de slogans publicitarios en el streaming de Radio RPP con una red neuronal. Analítica de Datos, FIIS-UNI, Grupo 7.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e30613'/><path d='M8 20v-8M12 23V9M16 20v-8M20 25V7M24 19v-6' stroke='white' stroke-width='2.4' stroke-linecap='round'/></svg>">
+<style>
+ :root{
+  --fondo:#0d1117;--panel:#161b22;--panel2:#1c232d;--borde:#2a323d;--texto:#e6edf3;--suave:#8b98a5;--tenue:#5d6976;
+  --rojo:#e30613;--verde:#3fb950;--acento:#58a6ff;--radio:14px
+ }
+ *{box-sizing:border-box}
+ html,body{margin:0}
+ body{font-family:"Inter","Segoe UI",system-ui,-apple-system,Arial,sans-serif;background:var(--fondo);color:var(--texto);
+  background-image:radial-gradient(1200px 500px at 10% -10%,#e3061318,transparent 60%),radial-gradient(900px 400px at 100% 0,#58a6ff14,transparent 60%)}
+ a{color:var(--acento);text-decoration:none} a:hover{text-decoration:underline}
+ .num,.mono{font-variant-numeric:tabular-nums}
+
+ header{border-bottom:1px solid var(--borde);background:#0d1117cc;backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+ .barra-sup{max-width:1240px;margin:auto;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+ .logo{width:38px;height:38px;border-radius:10px;background:var(--rojo);display:grid;place-items:center;flex:none}
+ .titulo h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.01em}
+ .titulo p{margin:2px 0 0;font-size:12.5px;color:var(--suave)}
+ .derecha{margin-left:auto;display:flex;align-items:center;gap:12px}
+ .insignia{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  padding:6px 11px;border-radius:999px;background:#ffffff0d;border:1px solid var(--borde);color:var(--suave)}
+ .insignia .p{width:8px;height:8px;border-radius:50%;background:var(--tenue)}
+ .insignia.vivo{color:#fff;background:#e306132a;border-color:#e3061366}
+ .insignia.vivo .p{background:var(--rojo);box-shadow:0 0 0 0 #e30613aa;animation:pulso 1.6s infinite}
+ @keyframes pulso{0%{box-shadow:0 0 0 0 #e30613aa}70%{box-shadow:0 0 0 9px #e3061300}100%{box-shadow:0 0 0 0 #e3061300}}
+ .reloj{font-size:20px;font-weight:700;letter-spacing:.02em}
+ .reloj small{font-size:11px;color:var(--suave);font-weight:500;margin-left:4px}
+
+ main{max-width:1240px;margin:auto;padding:20px;display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+ .t{background:var(--panel);border:1px solid var(--borde);border-radius:var(--radio);padding:18px 20px;min-width:0}
+ .c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+ @media(max-width:980px){.c3{grid-column:span 6}.c4,.c5,.c7,.c8{grid-column:span 12}}
+ h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--suave);margin:0 0 14px;font-weight:600;display:flex;align-items:center;gap:8px}
+ h2 .der{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+
+ /* reproductor */
+ .rep{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+ .play{width:64px;height:64px;border-radius:50%;border:0;background:var(--rojo);color:#fff;cursor:pointer;display:grid;place-items:center;
+  box-shadow:0 8px 24px #e3061350;transition:transform .15s}
+ .play:hover{transform:scale(1.05)} .play:disabled{cursor:default;opacity:.85;transform:none}
+ .play svg{width:26px;height:26px}
+ .rep-txt b{display:block;font-size:18px} .rep-txt span{font-size:13px;color:var(--suave)}
+ .vol{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--suave);font-size:12px}
+ input[type=range]{accent-color:var(--rojo);width:110px}
+ #espectro{width:100%;height:96px;display:block;margin-top:16px;border-radius:10px;background:var(--panel2)}
+ .nota{font-size:12.5px;color:var(--suave);line-height:1.55;margin:12px 0 0}
+
+ /* ahora */
+ .ahora-nombre{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:2px 0 4px;transition:color .3s}
+ .ahora-sub{font-size:12.5px;color:var(--suave);min-height:18px}
+ .probs{margin-top:14px;display:grid;gap:8px}
+ .prob{display:grid;grid-template-columns:120px 1fr 44px;align-items:center;gap:10px;font-size:12.5px}
+ .prob .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--texto)}
+ .prob .pista{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;position:relative}
+ .prob .pista i{display:block;height:100%;border-radius:4px;transition:width .35s}
+ .prob .pista:after{content:"";position:absolute;left:80%;top:-2px;bottom:-2px;border-left:1px dashed #ffffff55}
+ .prob .v{text-align:right;color:var(--suave)}
+ .encurso{margin-top:12px;padding:8px 10px;border-radius:8px;font-size:12.5px;background:#58a6ff14;border:1px solid #58a6ff33;display:none}
+
+ /* kpis */
+ .kpi .v{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1}
+ .kpi .l{font-size:12px;color:var(--suave);margin-top:6px}
+ .kpi .ico{float:right;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--panel2);color:var(--suave)}
+
+ /* linea */
+ #linea{width:100%;height:58px;display:block;border-radius:8px;background:var(--panel2);cursor:crosshair}
+ .eje{display:flex;justify-content:space-between;font-size:11px;color:var(--tenue);margin-top:6px}
+ .ley{font-size:12px;margin-top:12px;display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--suave)}
+ .chip{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:0}
+ #tip{position:fixed;pointer-events:none;background:#000d;border:1px solid var(--borde);padding:6px 9px;border-radius:7px;font-size:12px;display:none;z-index:9}
+ select{font:inherit;font-size:12px;padding:3px 8px;border-radius:7px;border:1px solid var(--borde);background:var(--panel2);color:var(--texto)}
+
+ /* tablas */
+ table{border-collapse:collapse;width:100%;font-size:13.5px}
+ td,th{padding:9px 8px;border-bottom:1px solid var(--borde);text-align:left}
+ tr:last-child td{border-bottom:0}
+ th{font-size:11px;color:var(--suave);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+ .num{text-align:right}
+ .barra{height:8px;border-radius:4px;min-width:3px;opacity:.9}
+ .cero{color:var(--tenue)}
+ .tabla-scroll{max-height:440px;overflow:auto}
+ audio{height:32px;width:230px;filter:invert(.88) hue-rotate(180deg)}
+ .vacio{color:var(--suave);font-size:13.5px;padding:22px 0;text-align:center}
+ .nuevo{animation:resalta 2.5s}
+ @keyframes resalta{from{background:#3fb95033}to{background:transparent}}
+
+ .botones{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+ button.sec{font:inherit;font-size:12.5px;border:1px solid var(--borde);border-radius:8px;padding:8px 12px;cursor:pointer;background:var(--panel2);color:var(--texto)}
+ button.sec:hover{border-color:var(--suave)}
+ .regla{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+ .regla li{display:flex;gap:10px;font-size:13px;color:var(--texto);line-height:1.45}
+ .regla .n{flex:none;width:22px;height:22px;border-radius:6px;background:var(--panel2);display:grid;place-items:center;font-size:11.5px;font-weight:700;color:var(--suave)}
+ .regla b{color:#fff}
+
+ footer{max-width:1240px;margin:0 auto;padding:6px 20px 30px;color:var(--tenue);font-size:12px;display:flex;gap:16px;flex-wrap:wrap}
+ footer .der{margin-left:auto}
+</style>
+</head>
+<body>
+<header><div class="barra-sup">
+ <div class="logo"><svg width="22" height="22" viewBox="0 0 32 32"><path d="M8 20v-8M12 23V9M16 20v-8M20 25V7M24 19v-6" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg></div>
+ <div class="titulo"><h1>Detección de slogans en RPP</h1>
+  <p>Analítica de Datos · FIIS-UNI · Examen final · Grupo 7</p></div>
+ <div class="derecha"><span class="insignia" id="insignia"><span class="p"></span><span id="conex">Detenido</span></span>
+  <span class="reloj mono" id="reloj">--:--:--<small>Lima</small></span></div>
+</div></header>
+
+<main>
+ <section class="t c8">
+  <h2>Radio RPP · señal en vivo</h2>
+  <div class="rep">
+   <button class="play" id="btnIniciar" title="Escuchar y analizar"><svg viewBox="0 0 24 24" fill="#fff"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg></button>
+   <div class="rep-txt"><b id="repTitulo">Escuchar y analizar</b><span id="estado">Cargando el modelo…</span></div>
+   <label class="vol"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+    <input id="volumen" type="range" min="0" max="1" step="0.05" value="0.8"></label>
+  </div>
+  <canvas id="espectro"></canvas>
+  <p class="nota">Todo el análisis ocurre en tu navegador: se escucha el streaming oficial de RPP, se corta en bloques de 1 s,
+   se calculan 70 atributos (estadísticas, FFT, MFCC y chroma) y una red neuronal MLP decide si el bloque es uno de los 10 slogans u OTROS.</p>
+ </section>
+
+ <section class="t c4">
+  <h2>Ahora · último segundo</h2>
+  <div class="ahora-nombre" id="ahora">—</div>
+  <div class="ahora-sub" id="ahoraSub">Pulsa ▶ para empezar</div>
+  <div class="probs" id="probs"></div>
+  <div class="encurso" id="probable"></div>
+ </section>
+
+ <section class="t c3 kpi"><div class="ico">⏱</div><div class="v mono" id="k_min">0</div><div class="l">minutos escuchando</div></section>
+ <section class="t c3 kpi"><div class="ico">▦</div><div class="v mono" id="k_bloques">0</div><div class="l">bloques de 1 s analizados</div></section>
+ <section class="t c3 kpi"><div class="ico">★</div><div class="v mono" id="k_apar">0</div><div class="l">apariciones de slogans</div></section>
+ <section class="t c3 kpi"><div class="ico">⚡</div><div class="v mono" id="k_ms">0</div><div class="l">ms para clasificar un bloque</div></section>
+
+ <section class="t c12">
+  <h2>Línea de tiempo <span class="der">ventana
+   <select id="minutos"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="30">30 min</option><option value="60">60 min</option></select></span></h2>
+  <canvas id="linea"></canvas>
+  <div class="eje"><span id="ejeIni">—</span><span>cada franja = 1 segundo · pasa el mouse para ver el detalle</span><span id="ejeFin">ahora</span></div>
+  <div class="ley" id="ley"></div>
+ </section>
+
+ <section class="t c7">
+  <h2>Estadísticas por slogan <span class="der" id="desde"></span></h2>
+  <table><thead><tr><th>Slogan</th><th class="num">Veces</th><th class="num">Tiempo al aire</th><th style="width:38%"></th></tr></thead><tbody id="tabla"></tbody></table>
+  <div class="botones"><button class="sec" id="btnCsv">⬇ Descargar historial (CSV)</button><button class="sec" id="btnReiniciar">Borrar historial</button></div>
+ </section>
+
+ <section class="t c5">
+  <h2>Cómo se cuenta una aparición</h2>
+  <ol class="regla">
+   <li><span class="n">1</span><span>Cada segundo la red da una probabilidad a cada una de las 11 clases.</span></li>
+   <li><span class="n">2</span><span>Un bloque sugiere un slogan si su probabilidad es <b>≥ 0.8</b> (línea punteada en las barras).</span></li>
+   <li><span class="n">3</span><span>Bloques del mismo slogan separados por <b>≤ 4 s</b> forman <b>una sola aparición</b>, así un anuncio no se cuenta varias veces.</span></li>
+   <li><span class="n">4</span><span>La aparición se confirma con <b>al menos 2 bloques</b>; un bloque suelto se descarta como ruido.</span></li>
+   <li><span class="n">5</span><span>Se guarda el audio de cada aparición para poder verificarla, y el historial queda en este navegador.</span></li>
+  </ol>
+ </section>
+
+ <section class="t c12">
+  <h2>Apariciones detectadas <span class="der">más recientes primero</span></h2>
+  <div class="tabla-scroll"><table><thead><tr><th>Slogan</th><th>Inicio</th><th>Fin</th><th class="num">Duración</th><th class="num">Prob. media</th><th class="num">Bloques</th><th>Audio</th></tr></thead>
+  <tbody id="apar"></tbody></table></div>
+  <div class="vacio" id="sinapar">Todavía no hay apariciones. Pulsa ▶ y deja la pestaña abierta: los anuncios salen en las tandas comerciales.</div>
+ </section>
+</main>
+
+<footer>
+ <span id="modeloInfo">Modelo: red neuronal MLP · bloques de 1 s</span>
+ <span class="der"><a href="https://rpp-etiquetado.pages.dev" target="_blank" rel="noopener">Página de etiquetado</a> ·
+  <a href="https://github.com/JhonVeraE/slogans-rpp-g7" target="_blank" rel="noopener">Código y evidencias</a></span>
+</footer>
+<div id="tip"></div>
+<script src="atributos.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

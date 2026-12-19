@@ -1,0 +1,33 @@
+etiqueta
+OTROS             4374
+RPP                339
+MINSA_DENGUE        79
+PLUS_ENERGIA        75
+INCA_KOLA           64
+CAJA_ICA            60
+CAJA_AREQUIPA       46
+INNOVA_SCHOOLS      44
+CARITAS             32
+HEYFIT              24
+MIBANCO             23
+nulos quitados: 0   filas con extremos quitadas: 36 de 5160
+         atributo   F_anova       p_valor  info_mutua  puesto_F  puesto_MI  puesto_promedio
+     mfcc11_media 64.702041 1.462448e-124    0.122437       1.0        6.0              3.5
+            t_max 60.830652 3.609540e-117    0.105551       2.0       11.0              6.5
+      f_rolloff85 35.617063  5.626513e-68    0.151300      11.0        2.0              6.5
+      mfcc2_media 36.813851  2.380342e-70    0.121308       9.0        7.0              8.0
+      mfcc1_media 33.478991  9.978164e-64    0.149789      15.0        3.0              9.0
+      mfcc8_media 33.953335  1.136387e-64    0.125107      14.0        5.0              9.5
+       f_planitud 57.957720 1.179447e-111    0.098569       3.0       16.0              9.5
+          t_rango 39.767956  3.410649e-76    0.096063       7.0       20.0             13.5
+    f_ancho_banda 40.859677  2.392327e-78    0.095818       6.0       21.0             13.5
+            t_q25 35.937776  1.299664e-68    0.097279      10.0       18.0             14.0
+       mfcc5_desv 44.810769  4.069354e-86    0.093228       5.0       24.0             14.5
+       mfcc1_desv 26.043584  7.039702e-49    0.148489      26.0        4.0             15.0
+f_banda_2000_4000 29.003838  8.392259e-55    0.107046      21.0       10.0             15.5
+       f_entropia 50.535867  2.679216e-97    0.087583       4.0       30.0             17.0
+      mfcc7_media 26.507981  8.267722e-50    0.100490      25.0       14.0             19.5
+mejor atributo solo: {'atributo': 'f_dominante', 'f1_macro_solo': 0.1264036069067027}
+varianza explicada: [0.181 0.117 0.095] total 0.392
+mas cercanos: [(np.float64(1.5), 'CAJA_ICA', 'MIBANCO'), (np.float64(1.51), 'MIBANCO', 'PLUS_ENERGIA'), (np.float64(1.52), 'CAJA_AREQUIPA', 'HEYFIT'), (np.float64(1.73), 'OTROS', 'RPP')]
+mas lejanos : [(np.float64(6.4), 'INNOVA_SCHOOLS', 'MINSA_DENGUE'), (np.float64(6.41), 'CARITAS', 'INNOVA_SCHOOLS'), (np.float64(6.94), 'INCA_KOLA', 'MINSA_DENGUE'), (np.float64(7.09), 'CAJA_AREQUIPA', 'INCA_KOLA')]

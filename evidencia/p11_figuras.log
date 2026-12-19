@@ -1,0 +1,27 @@
+        slogan                                                            descripcion             archivo fragmento       inicio      termino  apariciones_etiquetadas
+           RPP                     RPP, confianza y credibilidad por todos los medios rpp_20261215_153703   d1_0010 16:07:12:877 16:07:17:594                       87
+  MINSA_DENGUE                      MINSA: una atencion a tiempo puede salvar tu vida rpp_20261215_183705   d1_0013 19:04:36:196 19:04:38:463                       24
+     INCA_KOLA                    Inca Kola: cuando nos unimos, el Peru sabe mas rico rpp_20261215_173705   d1_0052 18:01:40:679 18:01:43:124                       23
+  PLUS_ENERGIA Plus Energia: la energia que impulsa el desarrollo sostenible del Peru rpp_20261215_183705   d1_0004 19:16:50:535 19:16:53:791                       21
+ CAJA_AREQUIPA                                     Caja Arequipa: saca tu credito hoy rpp_20261215_103700   d1_0055 11:20:37:476 11:20:38:628                       20
+      CAJA_ICA                           Caja Ica te acompana al ritmo de tu progreso rpp_20261215_153703   d1_0027 16:05:41:400 16:05:43:361                       18
+       CARITAS                                           Caritas: mira con el corazon rpp_20261215_113701   d1_0063 12:22:17:967 12:22:19:114                       16
+INNOVA_SCHOOLS               Innova Schools: preparados para destacar en la vida real rpp_20261215_113701  d1b_0002 12:24:51:105 12:24:53:150                       15
+        HEYFIT                                   Heyfit, la evolucion de las gaseosas rpp_20261215_183705   d1_0047 19:35:03:058 19:35:04:199                       14
+       MIBANCO                                  Mibanco, con el respaldo de Credicorp rpp_20261215_133702   d1_0059 13:45:29:261 13:45:30:472                       13
+         OTROS                     noticias, musica, voz del locutor u otros anuncios rpp_20261215_133702   d1_0001 14:03:57:150 14:04:05:150                      416
+cuadro de muestras listo: 100 muestras
+histogramas por slogan: ['mfcc11_media', 't_max']
+                t_rms  t_zcr_media  t_curtosis  t_entropia_energia  f_centroide  f_rolloff85  f_planitud  f_dominante  f_entropia  mfcc1_media  mfcc2_media
+etiqueta                                                                                                                                                   
+RPP             0.139        0.144       2.016               3.785     1535.036       4419.0       0.115        110.0      10.262     -260.950       74.811
+MINSA_DENGUE    0.139        0.085       1.478               3.816      716.385       1320.0       0.017        281.0       8.582     -345.016      111.300
+INCA_KOLA       0.187        0.097      -0.443               4.239      435.556        462.0       0.031         73.0       8.583     -216.379       82.594
+PLUS_ENERGIA    0.171        0.100      -0.299               4.212      431.333        332.0       0.031        326.0       8.101     -244.133       78.625
+CAJA_AREQUIPA   0.147        0.141       1.142               3.933      686.420        712.0       0.064        167.0       9.211     -266.774       46.548
+CAJA_ICA        0.153        0.117       1.106               3.914     1023.133       2682.0       0.097        502.0      10.121     -238.420       78.287
+CARITAS         0.147        0.066       0.066               4.070      350.372        441.0       0.011        231.0       7.826     -300.929      127.097
+INNOVA_SCHOOLS  0.135        0.160       1.496               4.097     1791.224       5193.0       0.211         99.0      10.787     -236.895       41.946
+HEYFIT          0.013        0.297      19.241               1.761     2579.343       5543.0       0.097         66.0       8.852     -829.357        4.205
+MIBANCO         0.121        0.134       1.862               4.045     1094.333       1747.0       0.128        203.0       9.769     -264.272       61.834
+OTROS           0.101        0.124       2.105               3.616      555.299        425.0       0.023        408.0       8.394     -341.975       48.769

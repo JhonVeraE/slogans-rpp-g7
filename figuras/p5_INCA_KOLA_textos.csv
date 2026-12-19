@@ -1,0 +1,27 @@
+slogan,k,inicio,fin,texto
+INCA_KOLA,0.1,1663.54,1663.64,sabemos
+INCA_KOLA,0.1,1663.74,1663.84,
+INCA_KOLA,0.1,1664.04,1664.14,cuando
+INCA_KOLA,0.1,1664.24,1664.34,nos
+INCA_KOLA,0.1,1664.54,1664.64,"unimos,"
+INCA_KOLA,0.1,1664.74,1664.84,
+INCA_KOLA,0.1,1665.04,1665.14,el
+INCA_KOLA,0.1,1665.24,1665.34,
+INCA_KOLA,0.1,1665.54,1665.64,
+INCA_KOLA,0.1,1665.74,1665.84,
+INCA_KOLA,0.1,1666.04,1666.14,rico.
+INCA_KOLA,0.1,1666.24,1666.34,
+INCA_KOLA,0.5,1663.54,1664.04,sabemos que
+INCA_KOLA,0.5,1664.04,1664.54,cuando nos
+INCA_KOLA,0.5,1664.54,1665.04,"unimos,"
+INCA_KOLA,0.5,1665.04,1665.54,el Perú sabe
+INCA_KOLA,0.5,1665.54,1666.04,más
+INCA_KOLA,0.5,1666.04,1666.54,rico.
+INCA_KOLA,1,1663.54,1664.54,sabemos que cuando nos
+INCA_KOLA,1,1664.54,1665.54,"unimos, el Perú sabe"
+INCA_KOLA,1,1665.54,1666.54,más rico.
+INCA_KOLA,2,1663.54,1665.54,"sabemos que cuando nos unimos, el Perú sabe"
+INCA_KOLA,2,1665.54,1667.54,"más rico. Incacola,"
+INCA_KOLA,3,1663.54,1666.54,"sabemos que cuando nos unimos, el Perú sabe más rico."
+INCA_KOLA,4,1663.54,1667.54,"sabemos que cuando nos unimos, el Perú sabe más rico. Incacola,"
+INCA_KOLA,5,1663.54,1668.54,"sabemos que cuando nos unimos, el Perú sabe más rico. Incacola, el sabor que nos une."

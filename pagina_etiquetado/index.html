@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Etiquetado de slogans · RPP</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <div>
+    <p class="kicker">Examen final · Analítica de Datos</p>
+    <h1>Una escucha, una etiqueta.</h1>
+    <p class="sub">Escucha el fragmento completo, elige qué es y confirma. Cada decisión se guarda con tu nombre y la hora.</p>
+  </div>
+  <div class="reloj" id="reloj">--:--:--</div>
+</header>
+
+<main>
+  <div id="aviso" class="aviso oculto"></div>
+
+  <!-- Entrar -->
+  <section id="vistaEntrar" class="tarjeta">
+    <h2>Entrar al grupo</h2>
+    <label for="nombre">Tu nombre completo</label>
+    <input id="nombre" autocomplete="name" maxlength="60" placeholder="Nombre y apellidos">
+    <label for="codigo">Código privado del grupo</label>
+    <input id="codigo" type="password" autocomplete="off" placeholder="Te lo pasa el responsable">
+    <button id="btnEntrar" class="primario">Comenzar a escuchar</button>
+    <p class="nota">Usa tu propio nombre: queda registrado como evidencia de quién etiquetó cada fragmento.</p>
+  </section>
+
+  <!-- Avance -->
+  <section id="vistaAvance" class="tarjeta oculto">
+    <div class="fila">
+      <h2>Avance del grupo</h2>
+      <span class="chip" id="estadoLinea">En línea</span>
+    </div>
+    <div class="numeros">
+      <div><b id="nHechas">0</b><span>etiquetas puestas</span></div>
+      <div><b id="nPend">0</b><span>pendientes</span></div>
+      <div><b id="nPorc">0%</b><span>del total</span></div>
+    </div>
+    <div class="barra"><div id="barraLlena"></div></div>
+    <p class="nota" id="porPersona"></p>
+  </section>
+
+  <!-- Fragmento -->
+  <section id="vistaFragmento" class="tarjeta oculto">
+    <div class="fila">
+      <h2>Tu fragmento <span id="fragId" class="mono"></span></h2>
+      <span class="chip" id="quien"></span>
+    </div>
+    <div id="sinFragmento" class="oculto">
+      <p><b>No hay un fragmento disponible ahora.</b></p>
+      <p class="nota">Si quedan pendientes, los tienen reservados otros compañeros. Vuelve a pedir en un minuto.</p>
+      <button id="btnPedir">Pedir otro</button>
+    </div>
+    <div id="conFragmento">
+      <div class="espectro" id="espectro">
+        <img id="imgEspectro" alt="Espectrograma del fragmento">
+        <div id="cabezal"></div>
+        <div id="zonaSlogan"></div>
+      </div>
+      <audio id="audio" controls preload="auto"></audio>
+      <p class="texto"><span class="nota">Texto (Whisper, puede tener errores):</span> <span id="texto"></span></p>
+
+      <div class="marcas">
+        <button id="btnIni">⟦ Marcar inicio del slogan <kbd>I</kbd></button>
+        <button id="btnFin">Marcar fin del slogan ⟧ <kbd>F</kbd></button>
+        <span class="mono" id="marcaTxt">sin marcar</span>
+      </div>
+
+      <h3>¿Qué escuchaste?</h3>
+      <div id="opciones" class="opciones"></div>
+      <label class="check"><input type="checkbox" id="chkVersion"> Es la marca, pero <b>otra versión</b> (otra voz, la lee el locutor, otras palabras)</label>
+      <button id="btnConfirmar" class="primario" disabled>Confirmar <kbd>Enter</kbd></button>
+      <p class="nota">Si es un slogan, marca dónde empieza y termina (mientras suena, pulsa I y F). Si no lo reconoces, «OTROS».</p>
+    </div>
+  </section>
+
+  <section class="tarjeta guia">
+    <h2>Guía rápida</h2>
+    <ol>
+      <li>Escucha el fragmento <b>completo</b> (puedes repetirlo).</li>
+      <li>Elige el slogan que suena. Solo cuenta si suena <b>la frase del slogan</b>, no basta que se nombre la marca.</li>
+      <li>Marca inicio y fin del slogan con <kbd>I</kbd> y <kbd>F</kbd>.</li>
+      <li>Si es noticia, música, otro anuncio o silencio → <b>OTROS</b>.</li>
+      <li>Si de verdad no puedes decidir → <b>No estoy seguro</b>.</li>
+    </ol>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="slogans.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

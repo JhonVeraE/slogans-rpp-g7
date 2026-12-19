@@ -1,0 +1,2357 @@
+\subsection*{main.py}
+\begin{cuadro}{1}{main.py :: cabecera y constantes}\label{cod:main:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# main.py
+# Programa principal del examen final: identificacion de slogans en el streaming de RPP.
+# mainProcess llama, en orden, a los sub-procedimientos de cada paso de la metodologia.
+# Cada paso tambien se puede correr solo (python pX_....py), porque la grabacion dura horas
+# y el etiquetado lo hace el grupo en la pagina web entre un paso y otro.
+#
+# uso:  python main.py <paso>      paso = adquisicion | candidatos | etiquetado | modelo | web | todo
+
+import os
+import sys
+
+K = 1.0                      # segundos por bloque (ver la justificacion en el informe)
+CODIGO_GRUPO = os.environ.get("CODIGO_GRUPO", "")   # codigo privado del grupo (no se publica)
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{2}{main.py :: pasoAdquisicion}\label{cod:main:pasoAdquisicion}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def pasoAdquisicion(horas=12):
+    import p1_grabar, p2_convertir, p3_transcribir
+    p1_grabar.mainProcess(horas)                # 1. adquisicion: graba el streaming por horas
+    p2_convertir.mainProcess(solo_cerrados=False)   # 2. almacenamiento: AAC -> WAV 16 kHz mono
+    p3_transcribir.mainProcess()                 # 3. texto de cada hora con Whisper
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{3}{main.py :: pasoCandidatos}\label{cod:main:pasoCandidatos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def pasoCandidatos():
+    import p4_candidatos, p4b_referencias, p4c_fragmentos
+    p4_candidatos.mainProcess(["p4"])            # 4. frases repetidas = posibles slogans
+    p4b_referencias.mainProcess()                # 4b. una referencia de audio por slogan
+    for dia in ("d1", "d1b", "d2"):              # 4c. fragmentos de 8 s para escuchar
+        p4c_fragmentos.mainProcess(["p4c", dia, "etiquetado_web"])
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{4}{main.py :: pasoEtiquetado}\label{cod:main:pasoEtiquetado}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def pasoEtiquetado():
+    import p4d_cargar_supabase, p6_etiquetar
+    p4d_cargar_supabase.exportar(CODIGO_GRUPO)   # 5. etiquetas manuales del grupo
+    p6_etiquetar.mainProcess(["p6"])             # 6. kappa y etiqueta final de cada fragmento
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{5}{main.py :: pasoModelo}\label{cod:main:pasoModelo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def pasoModelo():
+    import p5_segmentar, p6_etiquetar, p7_atributos, p8_eda_pca, p9_modelo, p11_figuras_informe
+    p5_segmentar.segmentarTodo(K)                # 7. segmentacion en bloques de k segundos
+    p6_etiquetar.mainProcess(["p6", str(K)])     # 8. cada bloque toma su etiqueta y se renombra
+    p7_atributos.construirDataset(K)             # 9. dataset: estadisticas + FFT + MFCC
+    p8_eda_pca.mainProcess(["p8", str(K)])       # 10. EDA, preparacion de datos y PCA 3D
+    p9_modelo.mainProcess(["p9", str(K)])        # 11. k-fold + SMOTE + MLP + evaluacion
+    p11_figuras_informe.mainProcess()            # 12. cuadros y figuras de evidencia
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{6}{main.py :: pasoWeb}\label{cod:main:pasoWeb}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def pasoWeb():
+    import p10_web
+    p10_web.mainProcess()                        # 13. pagina web en tiempo real
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{7}{main.py :: mainProcess}\label{cod:main:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    paso = argv[1] if len(argv) > 1 else "modelo"
+    if paso in ("adquisicion", "todo"):
+        pasoAdquisicion()
+    if paso in ("candidatos", "todo"):
+        pasoCandidatos()
+    if paso in ("etiquetado", "todo"):
+        pasoEtiquetado()
+    if paso in ("modelo", "todo"):
+        pasoModelo()
+    if paso in ("web", "todo"):
+        pasoWeb()
+\end{Verbatim}
+\end{cuadro}
+\subsection*{comun.py}
+\begin{cuadro}{8}{comun.py :: cabecera y constantes}\label{cod:comun:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# comun.py
+# Funciones que uso en varios pasos (rutas, lectura de audio, huella de audio)
+
+import glob
+import os
+import re
+import unicodedata
+
+import librosa
+import numpy as np
+import soundfile as sf
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CARPETA_WAV = os.path.join(BASE, "wav")
+CARPETA_TXT = os.path.join(BASE, "transcripcion")
+SR = 16000
+HOP = 800            # 800 muestras = 0.05 s, o sea 20 cuadros por segundo
+N_MELS = 40
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{9}{comun.py :: listaHoras}\label{cod:comun:listaHoras}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def listaHoras():
+    return sorted(glob.glob(os.path.join(CARPETA_WAV, "rpp_*.wav")))
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{10}{comun.py :: nombreHora}\label{cod:comun:nombreHora}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def nombreHora(ruta):
+    return os.path.basename(ruta).replace(".wav", "")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{11}{comun.py :: leerAudio}\label{cod:comun:leerAudio}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def leerAudio(nombre, inicio=0.0, fin=None):
+    ruta = os.path.join(CARPETA_WAV, nombre + ".wav")
+    a = int(inicio * SR)
+    b = None if fin is None else int(fin * SR)
+    y, _ = sf.read(ruta, start=a, stop=b, dtype="float32")
+    return y
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{12}{comun.py :: huella}\label{cod:comun:huella}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def huella(y):
+    # "huella" del audio: espectrograma mel en dB, 20 cuadros por segundo
+    # la uso para buscar el mismo anuncio repetido en todo el dia
+    m = librosa.feature.melspectrogram(y=y, sr=SR, n_fft=2048, hop_length=HOP,
+                                       n_mels=N_MELS, fmin=60, fmax=7600)
+    m = librosa.power_to_db(m, ref=1.0)
+    # resto la media de cada cuadro para que no importe el volumen
+    m = m - m.mean(axis=0, keepdims=True)
+    return m.astype(np.float32)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{13}{comun.py :: normalizarTexto}\label{cod:comun:normalizarTexto}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def normalizarTexto(t):
+    t = unicodedata.normalize("NFD", t.lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = re.sub(r"[^a-z0-9 ]", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p1\_grabar.py}
+\begin{cuadro}{14}{p1\_grabar.py :: cabecera y constantes}\label{cod:p1_grabar:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# -*- coding: utf-8 -*-
+"""
+Paso 1 - Adquisicion de datos.
+Graba el streaming de RPP en archivos de 1 hora y cada minuto anota
+la hora real y el tamano de los archivos en evidencia/log_tamano.csv.
+
+Uso:  python p1_grabar.py [horas]      (por defecto 12 horas)
+Para cortar antes: Ctrl+C (el archivo queda bien guardado).
+"""
+import csv
+import ctypes
+import datetime as dt
+import os
+import sys
+import time
+import urllib.request
+
+URL = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.audio"
+BASE = os.path.dirname(os.path.abspath(__file__))
+CARPETA_AUDIO = os.path.join(BASE, "audio")
+CARPETA_EVID = os.path.join(BASE, "evidencia")
+SEG_POR_ARCHIVO = 3600       # un archivo nuevo cada hora
+SEG_ENTRE_LOGS = 60          # cada minuto se anota el tamano
+BLOQUE = 16 * 1024           # bytes que se leen cada vez
+
+if __name__ == "__main__":
+    mainProcess(float(sys.argv[1]) if len(sys.argv) > 1 else 12)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{15}{p1\_grabar.py :: ahora}\label{cod:p1_grabar:ahora}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def ahora():
+    return dt.datetime.now()
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{16}{p1\_grabar.py :: texto}\label{cod:p1_grabar:texto}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def texto(t):
+    return t.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{17}{p1\_grabar.py :: evento}\label{cod:p1_grabar:evento}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def evento(msg):
+    linea = f"[{texto(ahora())}] {msg}"
+    print(linea, flush=True)
+    with open(os.path.join(CARPETA_EVID, "eventos.log"), "a", encoding="utf-8") as f:
+        f.write(linea + "\n")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{18}{p1\_grabar.py :: no\_dormir}\label{cod:p1_grabar:no_dormir}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def no_dormir(activar):
+    # Evita que Windows suspenda la PC mientras graba
+    if os.name == "nt":
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        estado = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if activar else 0)
+        ctypes.windll.kernel32.SetThreadExecutionState(estado)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{19}{p1\_grabar.py :: abrir\_stream}\label{cod:p1_grabar:abrir_stream}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def abrir_stream():
+    req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
+    resp = urllib.request.urlopen(req, timeout=20)
+    evento(f"Conectado: HTTP {resp.status}, tipo {resp.headers.get('Content-Type')}")
+    return resp
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{20}{p1\_grabar.py :: mainProcess}\label{cod:p1_grabar:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(horas):
+    os.makedirs(CARPETA_AUDIO, exist_ok=True)
+    os.makedirs(CARPETA_EVID, exist_ok=True)
+    log_path = os.path.join(CARPETA_EVID, "log_tamano.csv")
+    nuevo = not os.path.exists(log_path)
+    log = open(log_path, "a", newline="", encoding="utf-8")
+    w = csv.writer(log)
+    if nuevo:
+        w.writerow(["hora_real", "archivo", "bytes_archivo", "bytes_total",
+                    "segundos_grabados", "reconexiones"])
+
+    inicio = ahora()
+    fin = inicio + dt.timedelta(hours=horas)
+    evento(f"INICIO de la grabacion. Termina a las {texto(fin)} ({horas} h)")
+    no_dormir(True)
+
+    total, reconexiones = 0, 0
+    archivo, f_audio, bytes_archivo, inicio_archivo = None, None, 0, None
+    proximo_log = time.time()
+    resp = None
+    try:
+        while ahora() < fin:
+            # archivo nuevo cada hora
+            if f_audio is None or (ahora() - inicio_archivo).total_seconds() >= SEG_POR_ARCHIVO:
+                if f_audio:
+                    f_audio.close()
+                    evento(f"Cerrado {archivo} ({bytes_archivo:,} bytes)")
+                inicio_archivo = ahora()
+                archivo = "rpp_" + inicio_archivo.strftime("%Y%m%d_%H%M%S") + ".aac"
+                f_audio = open(os.path.join(CARPETA_AUDIO, archivo), "wb")
+                bytes_archivo = 0
+                evento(f"Nuevo archivo {archivo}")
+            try:
+                if resp is None:
+                    resp = abrir_stream()
+                datos = resp.read(BLOQUE)
+                if not datos:
+                    raise ConnectionError("el servidor cerro la conexion")
+                f_audio.write(datos)
+                bytes_archivo += len(datos)
+                total += len(datos)
+            except Exception as e:
+                reconexiones += 1
+                evento(f"Corte ({e}). Reconectando, intento {reconexiones}...")
+                resp = None
+                f_audio.flush()
+                time.sleep(min(30, 2 * reconexiones))
+                continue
+            if time.time() >= proximo_log:
+                f_audio.flush()
+                seg = (ahora() - inicio).total_seconds()
+                w.writerow([texto(ahora()), archivo, bytes_archivo, total, round(seg), reconexiones])
+                log.flush()
+                print(f"{texto(ahora())}  {archivo}  {bytes_archivo/1e6:7.1f} MB  "
+                      f"total {total/1e6:7.1f} MB  {seg/3600:5.2f} h", flush=True)
+                proximo_log += SEG_ENTRE_LOGS
+    except KeyboardInterrupt:
+        evento("Detenido a mano con Ctrl+C")
+    finally:
+        if f_audio:
+            f_audio.close()
+        w.writerow([texto(ahora()), archivo, bytes_archivo, total,
+                    round((ahora() - inicio).total_seconds()), reconexiones])
+        log.close()
+        no_dormir(False)
+        evento(f"FIN de la grabacion. Total {total:,} bytes, {reconexiones} reconexiones")
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p2\_convertir.py}
+\begin{cuadro}{21}{p2\_convertir.py :: cabecera y constantes}\label{cod:p2_convertir:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p2_convertir.py
+# Paso 2: paso cada archivo .aac grabado a .wav (16 kHz, mono)
+# Lo hago porque librosa y Whisper trabajan mejor con WAV.
+# 16 kHz alcanza para la voz y la musica de los slogans
+# (la voz llega hasta unos 8 kHz) y pesa 8 veces menos que 44.1 kHz estereo.
+
+import os
+import subprocess
+import sys
+import time
+
+import imageio_ffmpeg
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CARPETA_AAC = os.path.join(BASE, "audio")
+CARPETA_WAV = os.path.join(BASE, "wav")
+SR = 16000
+
+if __name__ == "__main__":
+    mainProcess(solo_cerrados=(len(sys.argv) < 2 or sys.argv[1] != "todos"))
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{22}{p2\_convertir.py :: convertirArchivo}\label{cod:p2_convertir:convertirArchivo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def convertirArchivo(ruta_aac, ruta_wav):
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    comando = [ffmpeg, "-y", "-loglevel", "error",
+               "-i", ruta_aac,
+               "-ac", "1", "-ar", str(SR), "-sample_fmt", "s16",
+               ruta_wav]
+    # el ultimo frame del aac puede venir cortado, ffmpeg avisa pero igual convierte
+    subprocess.run(comando, check=False)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{23}{p2\_convertir.py :: mainProcess}\label{cod:p2_convertir:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(solo_cerrados=True):
+    os.makedirs(CARPETA_WAV, exist_ok=True)
+    archivos = sorted(f for f in os.listdir(CARPETA_AAC) if f.endswith(".aac"))
+    if solo_cerrados:
+        # el archivo mas nuevo puede estar grabandose, no lo toco
+        ahora = time.time()
+        archivos = [f for f in archivos
+                    if ahora - os.path.getmtime(os.path.join(CARPETA_AAC, f)) > 120]
+    for f in archivos:
+        destino = os.path.join(CARPETA_WAV, f.replace(".aac", ".wav"))
+        if os.path.exists(destino):
+            print("ya existe", destino)
+            continue
+        t0 = time.time()
+        convertirArchivo(os.path.join(CARPETA_AAC, f), destino)
+        print(f"{f} -> wav  ({os.path.getsize(destino)/1e6:.1f} MB, {time.time()-t0:.1f} s)")
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p3\_transcribir.py}
+\begin{cuadro}{24}{p3\_transcribir.py :: cabecera y constantes}\label{cod:p3_transcribir:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p3_transcribir.py
+# Paso 3: saco el texto de cada hora de audio con Whisper (faster-whisper, modelo small)
+# El texto me sirve para:
+#   - encontrar donde aparecen las marcas (Mi Banco, etc.)
+#   - poner el "texto asociado" de cada segmento que pide el examen
+# Guardo frases y palabras con su tiempo de inicio y fin.
+
+import csv
+import glob
+import os
+import site
+import sys
+import time
+
+import soundfile as sf
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CARPETA_WAV = os.path.join(BASE, "wav")
+CARPETA_TXT = os.path.join(BASE, "transcripcion")
+MODELO = "small"
+
+if __name__ == "__main__":
+    mainProcess()
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{25}{p3\_transcribir.py :: prepararGPU}\label{cod:p3_transcribir:prepararGPU}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def prepararGPU():
+    # las dll de CUDA (cublas, cudnn) se instalaron con pip, aviso donde estan
+    for p in glob.glob(os.path.join(site.getusersitepackages(), "nvidia", "*", "bin")):
+        os.add_dll_directory(p)
+        os.environ["PATH"] = p + ";" + os.environ["PATH"]
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{26}{p3\_transcribir.py :: cargarModelo}\label{cod:p3_transcribir:cargarModelo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def cargarModelo():
+    from faster_whisper import WhisperModel
+    try:
+        prepararGPU()
+        return WhisperModel(MODELO, device="cuda", compute_type="float16")
+    except Exception as e:
+        print("sin GPU, uso CPU:", e)
+        return WhisperModel(MODELO, device="cpu", compute_type="int8")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{27}{p3\_transcribir.py :: Palabra}\label{cod:p3_transcribir:Palabra}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+class Palabra:
+    def __init__(self, start, end, word, probability):
+        self.start, self.end, self.word, self.probability = start, end, word, probability
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{28}{p3\_transcribir.py :: Frase}\label{cod:p3_transcribir:Frase}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+class Frase:
+    def __init__(self, start, end, text, words):
+        self.start, self.end, self.text, self.words = start, end, text, words
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{29}{p3\_transcribir.py :: transcribirPorTrozos}\label{cod:p3_transcribir:transcribirPorTrozos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def transcribirPorTrozos(modelo, audio, trozo_s=300):
+    # transcribo en trozos de 5 minutos y sumo el desfase de cada trozo.
+    # Si en un trozo falla la alineacion de palabras (error conocido de faster-whisper
+    # con fragmentos muy cortos), repito ese trozo sin tiempos por palabra y reparto
+    # las palabras de forma pareja dentro de la frase.
+    salida = []
+    paso = trozo_s * 16000
+    for ini in range(0, len(audio), paso):
+        pedazo = audio[ini:ini + paso]
+        off = ini / 16000
+        try:
+            segs = list(modelo.transcribe(pedazo, language="es", word_timestamps=True,
+                                          condition_on_previous_text=False)[0])
+            for s in segs:
+                ws = [Palabra(w.start + off, w.end + off, w.word, w.probability) for w in (s.words or [])]
+                salida.append(Frase(s.start + off, s.end + off, s.text, ws))
+        except Exception as e:
+            print(f"  trozo {off:.0f}s: sin tiempos por palabra ({type(e).__name__})")
+            segs = list(modelo.transcribe(pedazo, language="es", word_timestamps=False,
+                                          condition_on_previous_text=False)[0])
+            for s in segs:
+                tokens = s.text.split()
+                d = (s.end - s.start) / max(1, len(tokens))
+                ws = [Palabra(s.start + off + i * d, s.start + off + (i + 1) * d, t, 0.0)
+                      for i, t in enumerate(tokens)]
+                salida.append(Frase(s.start + off, s.end + off, s.text, ws))
+    return salida
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{30}{p3\_transcribir.py :: transcribirArchivo}\label{cod:p3_transcribir:transcribirArchivo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def transcribirArchivo(modelo, ruta_wav):
+    nombre = os.path.basename(ruta_wav).replace(".wav", "")
+    salida_frases = os.path.join(CARPETA_TXT, nombre + "_frases.csv")
+    salida_palabras = os.path.join(CARPETA_TXT, nombre + "_palabras.csv")
+    if os.path.exists(salida_palabras):
+        print("ya existe", nombre)
+        return
+    t0 = time.time()
+    # leo el wav yo mismo (ya esta en 16 kHz mono), asi no dependo de PyAV
+    audio, _ = sf.read(ruta_wav, dtype="float32")
+    segmentos = transcribirPorTrozos(modelo, audio)
+    with open(salida_frases + ".tmp", "w", newline="", encoding="utf-8") as ff, \
+         open(salida_palabras + ".tmp", "w", newline="", encoding="utf-8") as fp:
+        wf = csv.writer(ff)
+        wp = csv.writer(fp)
+        wf.writerow(["archivo", "inicio", "fin", "texto"])
+        wp.writerow(["archivo", "inicio", "fin", "palabra", "prob"])
+        for s in segmentos:
+            wf.writerow([nombre, round(s.start, 2), round(s.end, 2), s.text.strip()])
+            for w in (s.words or []):
+                wp.writerow([nombre, round(w.start, 2), round(w.end, 2),
+                             w.word.strip(), round(w.probability, 3)])
+    os.replace(salida_frases + ".tmp", salida_frases)
+    os.replace(salida_palabras + ".tmp", salida_palabras)
+    print(f"{nombre}: {time.time()-t0:.0f} s")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{31}{p3\_transcribir.py :: mainProcess}\label{cod:p3_transcribir:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess():
+    os.makedirs(CARPETA_TXT, exist_ok=True)
+    modelo = cargarModelo()
+    for ruta in sorted(glob.glob(os.path.join(CARPETA_WAV, "*.wav"))):
+        transcribirArchivo(modelo, ruta)
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p4\_candidatos.py}
+\begin{cuadro}{32}{p4\_candidatos.py :: cabecera y constantes}\label{cod:p4_candidatos:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p4_candidatos.py
+# Paso 4: busco candidatos a slogan
+#   A) por texto: frases que se repiten muchas veces en el dia (los anuncios se repiten igualitos)
+#   B) por audio: tomo un pedazo de un slogan y lo busco en todas las horas
+#      comparando la "huella" (espectrograma mel). Asi cuento cuantas veces salio.
+# Esto NO reemplaza el etiquetado manual: solo me dice donde ir a escuchar en Audacity.
+
+import collections
+import csv
+import glob
+import os
+import sys
+
+import numpy as np
+from scipy.signal import fftconvolve, find_peaks
+
+from comun import (BASE, CARPETA_TXT, HOP, SR, huella, leerAudio, listaHoras,
+                   nombreHora, normalizarTexto)
+
+CARPETA_CACHE = os.path.join(BASE, "cache")
+CARPETA_CAND = os.path.join(BASE, "candidatos")
+FPS = SR / HOP     # cuadros por segundo de la huella (20)
+
+# ---------------- A) por texto ----------------
+
+# ---------------- B) por audio ----------------
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{33}{p4\_candidatos.py :: leerFrases}\label{cod:p4_candidatos:leerFrases}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def leerFrases():
+    filas = []
+    for ruta in sorted(glob.glob(os.path.join(CARPETA_TXT, "*_frases.csv"))):
+        with open(ruta, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                r["inicio"] = float(r["inicio"])
+                r["fin"] = float(r["fin"])
+                r["norm"] = normalizarTexto(r["texto"])
+                filas.append(r)
+    return filas
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{34}{p4\_candidatos.py :: frasesRepetidas}\label{cod:p4_candidatos:frasesRepetidas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def frasesRepetidas(filas, min_palabras=3, min_veces=5):
+    conteo = collections.defaultdict(list)
+    for r in filas:
+        if len(r["norm"].split()) >= min_palabras:
+            conteo[r["norm"]].append(r)
+    rep = [(k, v) for k, v in conteo.items() if len(v) >= min_veces]
+    rep.sort(key=lambda kv: -len(kv[1]))
+    return rep
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{35}{p4\_candidatos.py :: guardarRepetidas}\label{cod:p4_candidatos:guardarRepetidas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def guardarRepetidas(rep):
+    ruta = os.path.join(CARPETA_CAND, "frases_repetidas.csv")
+    with open(ruta, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["veces", "frase", "primera_hora", "primer_inicio", "primer_fin", "duracion_media"])
+        for k, v in rep:
+            dur = np.mean([x["fin"] - x["inicio"] for x in v])
+            w.writerow([len(v), v[0]["texto"], v[0]["archivo"], v[0]["inicio"],
+                        v[0]["fin"], round(dur, 2)])
+    print("guardado", ruta)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{36}{p4\_candidatos.py :: leerPalabras}\label{cod:p4_candidatos:leerPalabras}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def leerPalabras():
+    palabras = []
+    for ruta in sorted(glob.glob(os.path.join(CARPETA_TXT, "*_palabras.csv"))):
+        with open(ruta, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                p = normalizarTexto(r["palabra"])
+                if p:
+                    palabras.append((r["archivo"], float(r["inicio"]), float(r["fin"]), p))
+    return palabras
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{37}{p4\_candidatos.py :: ngramasRepetidos}\label{cod:p4_candidatos:ngramasRepetidos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def ngramasRepetidos(palabras, n=5, min_veces=8, separacion=60):
+    # Whisper corta las frases distinto cada vez, por eso cuento secuencias de n palabras
+    # una aparicion nueva solo cuenta si esta a mas de 60 s de la anterior
+    ocurr = collections.defaultdict(list)
+    for i in range(len(palabras) - n + 1):
+        bloque = palabras[i:i + n]
+        if len({b[0] for b in bloque}) > 1:
+            continue
+        g = " ".join(b[3] for b in bloque)
+        ocurr[g].append((bloque[0][0], bloque[0][1], bloque[-1][2]))
+    res = []
+    for g, v in ocurr.items():
+        v.sort()
+        dist = []
+        for (a, t, f) in v:
+            if not dist or dist[-1][0] != a or t - dist[-1][1] > separacion:
+                dist.append((a, t, f))
+        if len(dist) >= min_veces:
+            res.append((len(dist), g, dist))
+    res.sort(key=lambda x: -x[0])
+    ruta = os.path.join(CARPETA_CAND, "secuencias_repetidas.csv")
+    with open(ruta, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["veces", "secuencia", "apariciones"])
+        for c, g, d in res:
+            w.writerow([c, g, " | ".join(f"{a}@{t:.1f}" for a, t, _ in d)])
+    return res
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{38}{p4\_candidatos.py :: huellaHora}\label{cod:p4_candidatos:huellaHora}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def huellaHora(ruta_wav):
+    os.makedirs(CARPETA_CACHE, exist_ok=True)
+    cache = os.path.join(CARPETA_CACHE, nombreHora(ruta_wav) + "_huella.npy")
+    if os.path.exists(cache):
+        return np.load(cache)
+    import soundfile as sf
+    y, _ = sf.read(ruta_wav, dtype="float32")
+    h = huella(y)
+    np.save(cache, h)
+    return h
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{39}{p4\_candidatos.py :: similitud}\label{cod:p4_candidatos:similitud}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def similitud(H, T):
+    # similitud coseno entre la plantilla T (bandas x L) y cada ventana de H
+    L = T.shape[1]
+    num = np.zeros(H.shape[1] - L + 1, dtype=np.float64)
+    for b in range(H.shape[0]):
+        num += fftconvolve(H[b], T[b][::-1], mode="valid")
+    e = np.concatenate([[0.0], np.cumsum((H.astype(np.float64) ** 2).sum(axis=0))])
+    energia = e[L:] - e[:-L]
+    # si la ventana es casi silencio digital la similitud no tiene sentido, la pongo en 0
+    piso = 1.0 * L * H.shape[0]
+    s = num / (np.sqrt(np.maximum(energia, piso)) * np.linalg.norm(T) + 1e-9)
+    s[energia < piso] = 0.0
+    return s
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{40}{p4\_candidatos.py :: buscarPlantilla}\label{cod:p4_candidatos:buscarPlantilla}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def buscarPlantilla(hora, inicio, fin, umbral=0.85):
+    # umbral 0.85: en la prueba con Mi Banco las repeticiones reales dieron > 0.94
+    # y el resto de la radio quedo por debajo de 0.78
+    y = leerAudio(hora, inicio, fin)
+    T = huella(y)
+    L = T.shape[1]
+    hallazgos = []
+    for ruta in listaHoras():
+        H = huellaHora(ruta)
+        s = similitud(H, T)
+        picos, prop = find_peaks(s, height=umbral, distance=L)
+        for p, v in zip(picos, prop["peak_heights"]):
+            hallazgos.append((nombreHora(ruta), round(p / FPS, 2),
+                              round(p / FPS + (fin - inicio), 2), round(float(v), 3)))
+    return hallazgos
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{41}{p4\_candidatos.py :: sugerirEtiquetas}\label{cod:p4_candidatos:sugerirEtiquetas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def sugerirEtiquetas(ruta_slogans):
+    # slogans.csv tiene una muestra de referencia de cada slogan: nombre,hora,inicio,fin
+    # busco cada uno en las 12 horas y escribo archivos de etiquetas de Audacity
+    # en etiquetas_sugeridas/ (son SOLO sugerencias: el etiquetado lo reviso a mano)
+    carpeta = os.path.join(BASE, "etiquetas_sugeridas")
+    os.makedirs(carpeta, exist_ok=True)
+    por_hora = collections.defaultdict(list)
+    resumen = []
+    with open(ruta_slogans, encoding="utf-8") as f:
+        for s in csv.DictReader(f):
+            res = buscarPlantilla(s["hora"], float(s["inicio"]), float(s["fin"]))
+            resumen.append((s["nombre"], len(res)))
+            print(f"{s['nombre']:20s} {len(res):3d} apariciones")
+            for (hora, a, b, sim) in res:
+                por_hora[hora].append((a, b, f"{s['nombre']}?{sim:.2f}"))
+    for ruta in listaHoras():
+        hora = nombreHora(ruta)
+        with open(os.path.join(carpeta, hora + ".txt"), "w", encoding="utf-8") as f:
+            for (a, b, e) in sorted(por_hora[hora]):
+                f.write(f"{a:.3f}\t{b:.3f}\t{e}\n")
+    with open(os.path.join(CARPETA_CAND, "conteo_slogans.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["slogan", "apariciones_12h"])
+        w.writerows(resumen)
+    return resumen
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{42}{p4\_candidatos.py :: mainProcess}\label{cod:p4_candidatos:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    os.makedirs(CARPETA_CAND, exist_ok=True)
+    if len(argv) == 3 and argv[1] == "sugerir":
+        return sugerirEtiquetas(argv[2])
+    if len(argv) >= 4:
+        # uso: python p4_candidatos.py <hora> <inicio_s> <fin_s> [nombre]
+        hora, ini, fin = argv[1], float(argv[2]), float(argv[3])
+        etiqueta = argv[4] if len(argv) > 4 else "slogan"
+        res = buscarPlantilla(hora, ini, fin)
+        ruta = os.path.join(CARPETA_CAND, f"repeticiones_{etiqueta}.csv")
+        with open(ruta, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["archivo", "inicio", "fin", "similitud"])
+            w.writerows(res)
+        print(f"{etiqueta}: {len(res)} apariciones -> {ruta}")
+        return res
+    filas = leerFrases()
+    rep = frasesRepetidas(filas)
+    guardarRepetidas(rep)
+    for k, v in rep[:40]:
+        print(f"{len(v):3d}  {v[0]['texto'][:90]}")
+    res = ngramasRepetidos(leerPalabras())
+    vistos = []
+    for c, g, _ in res:
+        if any(len(set(g.split()) & set(v.split())) >= 3 for v in vistos):
+            continue
+        vistos.append(g)
+        print(f"{c:3d}  {g}")
+        if len(vistos) >= 70:
+            break
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p4b\_referencias.py}
+\begin{cuadro}{43}{p4b\_referencias.py :: cabecera y constantes}\label{cod:p4b_referencias:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p4b_referencias.py
+# Paso 4b: para cada slogan candidato busco en el texto (palabra por palabra) una aparicion
+# y saco su tiempo exacto de inicio y fin. Esa aparicion es la "muestra de referencia"
+# que luego busco por huella de audio en las 12 horas (p4_candidatos.py sugerir slogans.csv)
+
+import csv
+import os
+
+import numpy as np
+
+from comun import BASE, leerAudio, normalizarTexto
+from p4_candidatos import leerPalabras
+
+# nombre del slogan y la frase que lo identifica (como la escribio Whisper, sin tildes)
+SLOGANS = [
+    ("RPP", "rpp confianza y credibilidad por todos los medios"),
+    ("CAJA_ICA", "te acompana al ritmo de tu progreso"),
+    ("PLUS_ENERGIA", "la energia que impulsa el desarrollo sostenible del peru"),
+    ("INCA_KOLA", "cuando nos unimos el peru sabe mas"),
+    ("CARITAS", "mira con el corazon"),
+    ("MINSA_DENGUE", "una tension a tiempo puede salvar tu vida"),
+    ("APUESTA_TOTAL", "celebrar en apuesta total"),
+    ("CAJA_AREQUIPA", "saca tu credito hoy"),
+    ("HEAD_SHOULDERS", "supersacheta te da mas"),
+    ("MIBANCO", "mi banco con respaldo de"),
+    ("HEYFIT", "la evolucion de las gaseosas"),
+    ("INDRIVE", "la super app de movilidad"),
+    # agregados con las 24 h (dia 2): anuncios que se repiten y no estaban en la lista
+    ("INNOVA_SCHOOLS", "preparados para destacar en la vida real"),
+    ("ASBANC", "bloquea al toque"),
+]
+
+if __name__ == "__main__":
+    import sys
+    mainProcess(solo_nuevos=len(sys.argv) > 1 and sys.argv[1] == "nuevos")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{44}{p4b\_referencias.py :: buscarFrase}\label{cod:p4b_referencias:buscarFrase}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def buscarFrase(palabras, frase):
+    objetivo = frase.split()
+    n = len(objetivo)
+    hallados = []
+    for i in range(len(palabras) - n + 1):
+        if [p[3] for p in palabras[i:i + n]] == objetivo and palabras[i][0] == palabras[i + n - 1][0]:
+            hallados.append((palabras[i][0], palabras[i][1], palabras[i + n - 1][2]))
+    return hallados
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{45}{p4b\_referencias.py :: estirar}\label{cod:p4b_referencias:estirar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def estirar(a, b, minimo=2.5):
+    # una plantilla muy corta (1 s) se confunde con cualquier voz parecida,
+    # por eso la estiro hasta 2.5 s como minimo (mitad antes, mitad despues)
+    if b - a < minimo:
+        extra = (minimo - (b - a)) / 2
+        a, b = max(0.0, a - extra), b + extra
+    return a, b
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{46}{p4b\_referencias.py :: elegirReferencia}\label{cod:p4b_referencias:elegirReferencia}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def elegirReferencia(apariciones, umbral=0.85, max_n=25):
+    # la misma frase puede venir en varias grabaciones (jingle o locutor en vivo).
+    # Comparo todas contra todas y me quedo con la version que mas se repite igualita.
+    from comun import huella
+    from p4_candidatos import similitud
+    paso = max(1, len(apariciones) // max_n)
+    ap = [(h,) + estirar(a, b) for (h, a, b) in apariciones[::paso]]
+    plantillas = [huella(leerAudio(h, a, b)) for (h, a, b) in ap]
+    ventanas = [huella(leerAudio(h, max(0, a - 1.5), b + 1.5)) for (h, a, b) in ap]
+    votos = []
+    for i, T in enumerate(plantillas):
+        v = 0
+        for j, V in enumerate(ventanas):
+            if i != j and V.shape[1] > T.shape[1] and similitud(V, T).max() >= umbral:
+                v += 1
+        votos.append(v)
+    mejor = int(np.argmax(votos))
+    return ap[mejor], votos[mejor] + 1, len(ap)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{47}{p4b\_referencias.py :: mainProcess}\label{cod:p4b_referencias:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(solo_nuevos=False):
+    # solo_nuevos: conservo las referencias que ya estan en slogans.csv (con ellas se
+    # armaron los fragmentos del dia 1) y solo busco las de los slogans agregados
+    palabras = leerPalabras()
+    filas = []
+    ruta = os.path.join(BASE, "slogans.csv")
+    if solo_nuevos and os.path.exists(ruta):
+        viejas = list(csv.reader(open(ruta, encoding="utf-8")))[1:]
+        filas = viejas
+    ya = {f[0] for f in filas}
+    for nombre, frase in SLOGANS:
+        if nombre in ya:
+            continue
+        h = buscarFrase(palabras, normalizarTexto(frase))
+        if h:
+            (hora, a, b), iguales, revisadas = elegirReferencia(h)
+            print(f"{nombre:15s} {len(h):3d} veces en el texto; la version elegida se repite "
+                  f"igual en {iguales} de {revisadas}")
+            filas.append([nombre, hora, round(a, 2), round(b, 2), frase, len(h)])
+    with open(ruta, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["nombre", "hora", "inicio", "fin", "frase", "veces_texto"])
+        w.writerows(filas)
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p4c\_fragmentos.py}
+\begin{cuadro}{48}{p4c\_fragmentos.py :: cabecera y constantes}\label{cod:p4c_fragmentos:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p4c_fragmentos.py
+# Paso 4c: preparo los fragmentos que el grupo va a etiquetar a mano en la pagina web
+#   - CANDIDATO: donde la huella de audio se parece >= 0.85 a un slogan
+#   - DUDOSO:    parecido entre 0.60 y 0.85 (otra version del slogan u otra cosa)
+#   - AZAR:      8 s tomados al azar de la radio, lejos de los candidatos (ejemplos de OTROS
+#                y control de slogans que la busqueda automatica no encontro)
+# Cada fragmento trae 3 s de contexto antes y despues. Para cada uno guardo:
+#   un mp3 chico, una imagen del espectrograma y el texto de Whisper.
+# Tambien genero el SQL para cargar la lista de fragmentos en Supabase.
+# El 20 % de los fragmentos lo deben etiquetar 2 personas (para el kappa).
+
+import csv
+import json
+import os
+import random
+import subprocess
+import sys
+
+import imageio_ffmpeg
+import librosa
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.signal import find_peaks
+
+from comun import BASE, SR, huella, leerAudio, listaHoras, nombreHora
+from p4_candidatos import FPS, huellaHora, leerPalabras, similitud
+
+CONTEXTO = 3.0
+UMBRAL_CAND = 0.85
+UMBRAL_DUDA = 0.60
+MAX_DUDOSOS_POR_SLOGAN = 8
+N_AZAR = 150
+PORC_DOBLE = 0.20
+# cada dia de grabacion usa solo sus propias horas
+FECHA_DIA = {"d1": "20261215", "d2": "20261216", "d1b": "20261215"}
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{49}{p4c\_fragmentos.py :: horasDelDia}\label{cod:p4c_fragmentos:horasDelDia}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def horasDelDia(dia):
+    fecha = FECHA_DIA.get(dia, "")
+    return [r for r in listaHoras() if "_" + fecha + "_" in os.path.basename(r)]
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{50}{p4c\_fragmentos.py :: buscarTodo}\label{cod:p4c_fragmentos:buscarTodo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def buscarTodo(slogans, rutas):
+    # devuelve (slogan, hora, inicio, fin, similitud) de todos los picos >= 0.60
+    res = []
+    huellas = {nombreHora(r): huellaHora(r) for r in rutas}
+    for s in slogans:
+        a, b = float(s["inicio"]), float(s["fin"])
+        T = huella(leerAudio(s["hora"], a, b))
+        L = T.shape[1]
+        for hora, H in huellas.items():
+            sim = similitud(H, T)
+            picos, prop = find_peaks(sim, height=UMBRAL_DUDA, distance=L)
+            for p, v in zip(picos, prop["peak_heights"]):
+                res.append((s["nombre"], hora, p / FPS, p / FPS + (b - a), float(v)))
+    return res
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{51}{p4c\_fragmentos.py :: quitarSolapes}\label{cod:p4c_fragmentos:quitarSolapes}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def quitarSolapes(lista):
+    # si dos slogans marcan el mismo sitio me quedo con el de mayor similitud
+    lista = sorted(lista, key=lambda x: -x[4])
+    elegidos = []
+    for x in lista:
+        if all(not (x[1] == y[1] and x[2] < y[3] + 1 and y[2] < x[3] + 1) for y in elegidos):
+            elegidos.append(x)
+    return elegidos
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{52}{p4c\_fragmentos.py :: textoDe}\label{cod:p4c_fragmentos:textoDe}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def textoDe(palabras_por_hora, hora, a, b):
+    return " ".join(p for (i, f, p) in palabras_por_hora.get(hora, []) if a <= (i + f) / 2 < b)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{53}{p4c\_fragmentos.py :: guardarClip}\label{cod:p4c_fragmentos:guardarClip}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def guardarClip(hora, a, b, ruta_mp3, ruta_img, marca=None):
+    y = leerAudio(hora, a, b)
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    p = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1",
+                        "-i", "-", "-c:a", "libmp3lame", "-b:a", "48k", ruta_mp3],
+                       input=y.astype(np.float32).tobytes())
+    S = librosa.amplitude_to_db(np.abs(librosa.stft(y, n_fft=512, hop_length=160)), ref=np.max)
+    fig = plt.figure(figsize=(7.2, 2.0), dpi=100)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.imshow(S, origin="lower", aspect="auto", cmap="magma", vmin=-80, vmax=0,
+              extent=[0, len(y) / SR, 0, SR / 2])
+    ax.axis("off")
+    fig.savefig(ruta_img, format="jpg", pil_kwargs={"quality": 70})
+    plt.close(fig)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{54}{p4c\_fragmentos.py :: sqlTexto}\label{cod:p4c_fragmentos:sqlTexto}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def sqlTexto(t):
+    return "'" + str(t).replace("'", "''") + "'"
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{55}{p4c\_fragmentos.py :: mainProcess}\label{cod:p4c_fragmentos:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    dia = argv[1] if len(argv) > 1 else "d1"
+    salida = argv[2] if len(argv) > 2 else os.path.join(BASE, "etiquetado_web")
+    random.seed(2026 if dia == "d1" else 2027)
+    carpeta = os.path.join(salida, "clips")
+    os.makedirs(carpeta, exist_ok=True)
+    slogans = list(csv.DictReader(open(os.path.join(BASE, "slogans.csv"), encoding="utf-8")))
+    n_azar = N_AZAR
+    if len(argv) > 3:
+        # solo algunos slogans (los agregados despues): sin fragmentos al azar
+        solo = argv[3].split(",")
+        slogans = [s for s in slogans if s["nombre"] in solo]
+        n_azar = 0
+    rutas = horasDelDia(dia)
+    print(f"{dia}: {len(rutas)} horas")
+    picos = quitarSolapes(buscarTodo(slogans, rutas))
+    cand = [x for x in picos if x[4] >= UMBRAL_CAND]
+    dudas = []
+    for s in slogans:
+        d = sorted([x for x in picos if x[0] == s["nombre"] and x[4] < UMBRAL_CAND], key=lambda x: -x[4])
+        dudas += d[:MAX_DUDOSOS_POR_SLOGAN]
+    # azar: ventanas de 8 s lejos (> 10 s) de cualquier candidato o dudoso
+    horas = [nombreHora(r) for r in rutas]
+    ocupado = cand + dudas
+    azar = []
+    while len(azar) < n_azar:
+        h = random.choice(horas)
+        a = random.uniform(5, 3470 - 8)  # la hora extra dura ~58 min
+        if all(not (x[1] == h and a < x[3] + 10 and x[2] < a + 8 + 10) for x in ocupado + azar):
+            azar.append(("", h, a, a + 8, 0.0))
+    palabras = {}
+    for (hora, i, f, p) in leerPalabras():
+        palabras.setdefault(hora, []).append((i, f, p))
+    frags = []
+    for tipo, lista in (("candidato", cand), ("dudoso", dudas), ("azar", azar)):
+        for (slogan, hora, a, b, sim) in lista:
+            if tipo == "azar":
+                ca, cb = a, b
+            else:
+                ca, cb = max(0, a - CONTEXTO), min(3600, b + CONTEXTO)
+            frags.append({"tipo": tipo, "sugerido": slogan, "sim": round(sim, 3), "hora": hora,
+                          "ini": round(ca, 2), "fin": round(cb, 2),
+                          "texto": textoDe(palabras, hora, ca, cb)})
+    random.shuffle(frags)
+    n_doble = int(round(PORC_DOBLE * len(frags)))
+    for i, fr in enumerate(frags):
+        fr["id"] = f"{dia}_{i + 1:04d}"
+        fr["necesita"] = 2 if i < n_doble else 1
+    random.shuffle(frags)
+    for i, fr in enumerate(frags):
+        guardarClip(fr["hora"], fr["ini"], fr["fin"],
+                    os.path.join(carpeta, fr["id"] + ".mp3"), os.path.join(carpeta, fr["id"] + ".jpg"))
+        if i % 50 == 0:
+            print(f"{i}/{len(frags)} clips")
+    with open(os.path.join(salida, f"fragmentos_{dia}.json"), "w", encoding="utf-8") as f:
+        json.dump(frags, f, ensure_ascii=False, indent=0)
+    # SQL para cargar en Supabase (lo pega el responsable en el SQL Editor)
+    with open(os.path.join(salida, f"cargar_fragmentos_{dia}.sql"), "w", encoding="utf-8") as f:
+        f.write("insert into public.etq_fragmentos(id, dia, hora, ini, fin, tipo, sugerido, similitud, texto, necesita) values\n")
+        filas = [f"({sqlTexto(x['id'])},{sqlTexto(dia)},{sqlTexto(x['hora'])},{x['ini']},{x['fin']},"
+                 f"{sqlTexto(x['tipo'])},{sqlTexto(x['sugerido'])},{x['sim']},{sqlTexto(x['texto'])},{x['necesita']})"
+                 for x in frags]
+        f.write(",\n".join(filas) + "\non conflict (id) do nothing;\n")
+    print(f"{len(cand)} candidatos, {len(dudas)} dudosos, {len(azar)} al azar = {len(frags)} fragmentos;"
+          f" {n_doble} los etiquetan 2 personas")
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p4d\_cargar\_supabase.py}
+\begin{cuadro}{56}{p4d\_cargar\_supabase.py :: cabecera y constantes}\label{cod:p4d_cargar_supabase:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p4d_cargar_supabase.py
+# Sube la lista de fragmentos de un dia a Supabase (funcion etq_cargar, pide el codigo del grupo)
+# y sirve tambien para descargar todas las etiquetas del grupo (etq_exportar).
+# uso:  python p4d_cargar_supabase.py cargar d1 <codigo>
+#       python p4d_cargar_supabase.py exportar <codigo>
+
+import json
+import os
+import sys
+import urllib.request
+
+from comun import BASE
+
+URL = "https://frkkmlljujsjcvizmpuo.supabase.co"
+CLAVE_PUBLICA = "sb_publishable_2QHk_bhQpv1n-EiAbS0i0A_oqampSZA"   # clave publica (va en la web)
+
+if __name__ == "__main__":
+    if sys.argv[1] == "cargar":
+        cargar(sys.argv[2], sys.argv[3])
+    else:
+        exportar(sys.argv[2])
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{57}{p4d\_cargar\_supabase.py :: rpc}\label{cod:p4d_cargar_supabase:rpc}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def rpc(funcion, datos):
+    req = urllib.request.Request(f"{URL}/rest/v1/rpc/{funcion}", data=json.dumps(datos).encode("utf-8"),
+                                 headers={"Content-Type": "application/json", "apikey": CLAVE_PUBLICA,
+                                          "Authorization": f"Bearer {CLAVE_PUBLICA}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read() or "null")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{58}{p4d\_cargar\_supabase.py :: cargar}\label{cod:p4d_cargar_supabase:cargar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def cargar(dia, codigo):
+    frags = json.load(open(os.path.join(BASE, "etiquetado_web", f"fragmentos_{dia}.json"), encoding="utf-8"))
+    for f in frags:
+        f["dia"] = dia
+    n = rpc("etq_cargar", {"p_codigo": codigo, "p_fragmentos": frags})
+    print(f"{n} fragmentos nuevos cargados ({len(frags)} en el archivo)")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{59}{p4d\_cargar\_supabase.py :: exportar}\label{cod:p4d_cargar_supabase:exportar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def exportar(codigo):
+    filas = rpc("etq_exportar", {"p_codigo": codigo})
+    ruta = os.path.join(BASE, "etiquetas_grupo.json")
+    json.dump(filas, open(ruta, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print(f"{len(filas)} etiquetas descargadas -> {ruta}")
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p5\_segmentar.py}
+\begin{cuadro}{60}{p5\_segmentar.py :: cabecera y constantes}\label{cod:p5_segmentar:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p5_segmentar.py
+# Paso 5: segmentacion en bloques de k segundos
+#   A) ejemplos: tomo un slogan y lo corto con k = 0.1, 0.5, 1, 2, 3, 4, 5
+#      para cada k guardo la forma de onda, el espectrograma y el texto de cada bloque
+#   B) segmentado final: corto todas las horas con el k elegido y guardo cada bloque
+#      como un wav en segmentos/k<k>/ (estos son los archivos que luego renombro con la etiqueta)
+
+import csv
+import glob
+import os
+import sys
+
+import librosa
+import librosa.display
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import soundfile as sf
+
+from comun import BASE, CARPETA_TXT, SR, leerAudio, listaHoras, nombreHora
+
+CARPETA_FIG = os.path.join(BASE, "figuras")
+CARPETA_SEG = os.path.join(BASE, "segmentos")
+VALORES_K = [0.1, 0.5, 1, 2, 3, 4, 5]
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{61}{p5\_segmentar.py :: leerPalabras}\label{cod:p5_segmentar:leerPalabras}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def leerPalabras(hora):
+    ruta = os.path.join(CARPETA_TXT, hora + "_palabras.csv")
+    with open(ruta, encoding="utf-8") as f:
+        return [(float(r["inicio"]), float(r["fin"]), r["palabra"]) for r in csv.DictReader(f)]
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{62}{p5\_segmentar.py :: textoDeBloque}\label{cod:p5_segmentar:textoDeBloque}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def textoDeBloque(palabras, a, b):
+    # una palabra pertenece al bloque si su punto medio cae dentro del bloque
+    return " ".join(p for (i, f, p) in palabras if a <= (i + f) / 2 < b)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{63}{p5\_segmentar.py :: ejemplosK}\label{cod:p5_segmentar:ejemplosK}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def ejemplosK(hora, inicio, fin, nombre, margen=0.5):
+    # corto la zona [inicio - margen, fin + margen] en bloques de k segundos
+    os.makedirs(CARPETA_FIG, exist_ok=True)
+    palabras = leerPalabras(hora)
+    a0, b0 = inicio - margen, fin + margen
+    filas = []
+    for k in VALORES_K:
+        cortes = np.arange(a0, b0, k)
+        n = len(cortes)
+        mostrar = min(n, 12)          # para k = 0.1 hay muchos bloques, muestro 12
+        fig, ejes = plt.subplots(2, mostrar, figsize=(max(2.0 * mostrar, 6), 4.2), squeeze=False)
+        for j in range(mostrar):
+            a = cortes[j] if n <= 12 else cortes[int(j * n / mostrar)]
+            b = a + k
+            y = leerAudio(hora, a, b)
+            txt = textoDeBloque(palabras, a, b)
+            filas.append([nombre, k, round(a, 2), round(b, 2), txt])
+            ejes[0, j].plot(np.arange(len(y)) / SR, y, lw=0.4)
+            ejes[0, j].set_ylim(-1, 1)
+            ejes[0, j].set_title(f"{a - inicio:+.1f}s\n{txt[:18]}", fontsize=6)
+            ejes[0, j].axis("off")
+            S = librosa.amplitude_to_db(np.abs(librosa.stft(y, n_fft=512, hop_length=128)), ref=np.max)
+            librosa.display.specshow(S, sr=SR, hop_length=128, y_axis="hz" if j == 0 else None,
+                                     ax=ejes[1, j], cmap="magma")
+            ejes[1, j].set_xlabel("")
+            if j:
+                ejes[1, j].set_yticks([])
+        fig.suptitle(f"{nombre}: k = {k} s  ({n} bloques)", fontsize=9)
+        fig.tight_layout()
+        fig.savefig(os.path.join(CARPETA_FIG, f"p5_{nombre}_k{k}.png"), dpi=130)
+        plt.close(fig)
+    with open(os.path.join(CARPETA_FIG, f"p5_{nombre}_textos.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["slogan", "k", "inicio", "fin", "texto"])
+        w.writerows(filas)
+    print("ejemplos de k guardados para", nombre)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{64}{p5\_segmentar.py :: zonasEscuchadas}\label{cod:p5_segmentar:zonasEscuchadas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def zonasEscuchadas():
+    # solo corto los bloques que caen dentro de los fragmentos que el grupo escucho y etiqueto
+    # (cortar las 25 horas completas con k = 1 s serian ~90 000 archivos que no tienen etiqueta)
+    import json
+    with open(os.path.join(BASE, "resultados", "consenso_fragmentos.json"), encoding="utf-8") as f:
+        final = json.load(f)
+    zonas = {}
+    for x in final.values():
+        zonas.setdefault(x["hora"], []).append((x["ini"], x["fin"]))
+    return zonas
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{65}{p5\_segmentar.py :: segmentarTodo}\label{cod:p5_segmentar:segmentarTodo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def segmentarTodo(k):
+    carpeta = os.path.join(CARPETA_SEG, f"k{k}")
+    os.makedirs(carpeta, exist_ok=True)
+    zonas = zonasEscuchadas()
+    total = 0
+    for ruta in listaHoras():
+        hora = nombreHora(ruta)
+        if hora not in zonas:
+            continue
+        y, _ = sf.read(ruta, dtype="float32")
+        largo = int(k * SR)
+        for i in range(len(y) // largo):
+            t0 = i * k
+            if not any(a <= t0 and t0 + k <= b for a, b in zonas[hora]):
+                continue
+            nombre = f"{hora}_{i:05d}_{t0:07.1f}.wav"
+            destino = os.path.join(carpeta, nombre)
+            if not os.path.exists(destino):
+                sf.write(destino, y[i * largo:(i + 1) * largo], SR, subtype="PCM_16")
+            total += 1
+        print(hora, "listo")
+    print(f"{total} segmentos de {k} s en {carpeta}")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{66}{p5\_segmentar.py :: mainProcess}\label{cod:p5_segmentar:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    if len(argv) >= 2 and argv[1] == "todo":
+        segmentarTodo(float(argv[2]))
+    else:
+        # uso: python p5_segmentar.py <hora> <inicio> <fin> <nombre>
+        ejemplosK(argv[1], float(argv[2]), float(argv[3]), argv[4])
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p6\_etiquetar.py}
+\begin{cuadro}{67}{p6\_etiquetar.py :: cabecera y constantes}\label{cod:p6_etiquetar:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p6_etiquetar.py
+# Paso 6: uso las etiquetas que el grupo puso A MANO en la pagina de etiquetado
+#   - cada persona escucho fragmentos de 8 s, eligio el slogan (u OTROS) y marco con I / F
+#     donde empieza y termina el slogan dentro del fragmento
+#   - exporto todo con:  python p4d_cargar_supabase.py exportar <codigo>  -> etiquetas_grupo.json
+#   A) kappa: comparo los fragmentos que escucharon dos personas (kappa de Cohen)
+#   B) etiqueta final de cada fragmento (consenso) y su zona de slogan en segundos de la hora
+#   C) cada segmento de k segundos que cae dentro de un fragmento etiquetado toma la etiqueta
+#      del slogan con el que mas se cruza (si cubre al menos la mitad del bloque); si no, OTROS
+#      y lo copio como ETIQUETA__archivo.wav (lo pide el examen)
+
+import collections
+import csv
+import glob
+import itertools
+import json
+import os
+import shutil
+import sys
+
+import numpy as np
+from sklearn.metrics import cohen_kappa_score, confusion_matrix
+
+from comun import BASE
+
+RUTA_JSON = os.path.join(BASE, "etiquetas_grupo.json")
+CARPETA_SEG = os.path.join(BASE, "segmentos")
+CARPETA_SALIDA = os.path.join(BASE, "segmentos_etiquetados")
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{68}{p6\_etiquetar.py :: persona}\label{cod:p6_etiquetar:persona}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def persona(nombre):
+    # una persona escribio su nombre de dos formas, las junto
+    return "Jhon Vera Estela" if "vera estela" in nombre.lower() else nombre.strip()
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{69}{p6\_etiquetar.py :: claseBase}\label{cod:p6_etiquetar:claseBase}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def claseBase(etq):
+    # RPP_V2 es otra version del mismo slogan: para la clase uso el nombre base
+    return etq.replace("_V2", "")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{70}{p6\_etiquetar.py :: leerEtiquetas}\label{cod:p6_etiquetar:leerEtiquetas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def leerEtiquetas():
+    with open(RUTA_JSON, encoding="utf-8") as f:
+        datos = json.load(f)
+    for e in datos:
+        e["persona"] = persona(e["nombre"])
+        e["clase"] = claseBase(e["etiqueta"])
+    return datos
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{71}{p6\_etiquetar.py :: kappaGrupo}\label{cod:p6_etiquetar:kappaGrupo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def kappaGrupo(datos, quitar_no_seguro=False):
+    por_frag = collections.defaultdict(list)
+    for e in datos:
+        if quitar_no_seguro and e["clase"] == "NO_SEGURO":
+            continue
+        por_frag[e["fragmento_id"]].append(e)
+    a, b, pares = [], [], collections.defaultdict(lambda: ([], []))
+    for fid, L in por_frag.items():
+        for x, y in itertools.combinations(L, 2):
+            a.append(x["clase"])
+            b.append(y["clase"])
+            clave = tuple(sorted([x["persona"], y["persona"]]))
+            p = pares[clave]
+            (p[0] if clave[0] == x["persona"] else p[1]).append(x["clase"])
+            (p[1] if clave[0] == x["persona"] else p[0]).append(y["clase"])
+    acuerdo = np.mean(np.array(a) == np.array(b))
+    kappa = cohen_kappa_score(a, b)
+    titulo = "sin NO_SEGURO" if quitar_no_seguro else "todas las etiquetas"
+    print(f"\n== kappa ({titulo}) ==")
+    print(f"{len(a)} pares de etiquetas   acuerdo simple = {acuerdo:.3f}   kappa de Cohen = {kappa:.3f}")
+    for clave, (u, v) in sorted(pares.items()):
+        if len(u) >= 5:
+            k = cohen_kappa_score(u, v) if len(set(u) | set(v)) > 1 else 1.0
+            print(f"   {clave[0][:18]:18s} vs {clave[1][:18]:18s} n={len(u):3d} acuerdo={np.mean(np.array(u) == np.array(v)):.2f} kappa={k:.2f}")
+    clases = sorted(set(a) | set(b))
+    matriz = confusion_matrix(a + b, b + a, labels=clases)   # simetrica: no importa quien es "1" o "2"
+    return kappa, acuerdo, clases, matriz, len(a)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{72}{p6\_etiquetar.py :: consenso}\label{cod:p6_etiquetar:consenso}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def consenso(datos, fragmentos):
+    # etiqueta final de cada fragmento:
+    #   1) la que mas se repite sin contar NO_SEGURO
+    #   2) si hay empate entre dos slogans, gana el que coincide con la huella de audio
+    #   3) si solo hay NO_SEGURO, el fragmento no se usa
+    por_frag = collections.defaultdict(list)
+    for e in datos:
+        por_frag[e["fragmento_id"]].append(e)
+    final = {}
+    for fid, L in por_frag.items():
+        votos = collections.Counter(e["clase"] for e in L if e["clase"] != "NO_SEGURO")
+        if not votos:
+            continue
+        top = votos.most_common()
+        empatados = [c for c, n in top if n == top[0][1]]
+        f = fragmentos[fid]
+        if len(empatados) > 1:
+            etq = f["sugerido"] if f["sugerido"] in empatados else sorted(empatados)[0]
+        else:
+            etq = empatados[0]
+        zona = None
+        if etq != "OTROS":
+            ini = [e["slogan_ini"] for e in L if e["clase"] == etq and e["slogan_ini"] is not None]
+            fin = [e["slogan_fin"] for e in L if e["clase"] == etq and e["slogan_fin"] is not None]
+            if ini and fin:
+                zona = (f["ini"] + float(np.median(ini)), f["ini"] + float(np.median(fin)))
+            else:
+                zona = (f["ini"], f["fin"])     # sin marcas: tomo todo el fragmento
+        final[fid] = {"hora": f["hora"], "ini": f["ini"], "fin": f["fin"], "etiqueta": etq, "zona": zona}
+    return final
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{73}{p6\_etiquetar.py :: leerFragmentos}\label{cod:p6_etiquetar:leerFragmentos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def leerFragmentos():
+    frag = {}
+    for ruta in glob.glob(os.path.join(BASE, "etiquetado_web", "fragmentos_*.json")):
+        with open(ruta, encoding="utf-8") as f:
+            for x in json.load(f):
+                frag[x["id"]] = x
+    return frag
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{74}{p6\_etiquetar.py :: etiquetaDeBloque}\label{cod:p6_etiquetar:etiquetaDeBloque}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def etiquetaDeBloque(final_hora, a, b):
+    # devuelve (etiqueta, id del fragmento) o None si el bloque no cae dentro de un fragmento etiquetado
+    k = b - a
+    for fid, x in final_hora:
+        if a >= x["ini"] - 1e-6 and b <= x["fin"] + 1e-6:
+            if x["zona"] is None:
+                return "OTROS", fid
+            cruce = min(b, x["zona"][1]) - max(a, x["zona"][0])
+            return (x["etiqueta"] if cruce >= 0.5 * k else "OTROS"), fid
+    return None
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{75}{p6\_etiquetar.py :: etiquetarSegmentos}\label{cod:p6_etiquetar:etiquetarSegmentos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def etiquetarSegmentos(k, final):
+    carpeta = os.path.join(CARPETA_SEG, f"k{k}")
+    os.makedirs(CARPETA_SALIDA, exist_ok=True)
+    por_hora = collections.defaultdict(list)
+    for fid, x in final.items():
+        por_hora[x["hora"]].append((fid, x))
+    filas = []
+    for hora, lista in sorted(por_hora.items()):
+        for ruta_seg in sorted(glob.glob(os.path.join(carpeta, hora + "_*.wav"))):
+            nombre = os.path.basename(ruta_seg)
+            t0 = float(nombre.rsplit("_", 1)[1].replace(".wav", ""))
+            r = etiquetaDeBloque(lista, t0, t0 + k)
+            if r is None:
+                continue
+            etq, fid = r
+            # grupo = emision del anuncio; sirve para que una misma emision no quede en train y test
+            grupo = f"{hora}|{int(final[fid]['zona'][0]) if final[fid]['zona'] else fid}"
+            nuevo = f"{etq}__{nombre}"
+            shutil.copy2(ruta_seg, os.path.join(CARPETA_SALIDA, nuevo))
+            filas.append([nuevo, hora, t0, etq, grupo, fid])
+    with open(os.path.join(BASE, f"etiquetas_segmentos_k{k}.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["archivo", "hora", "inicio", "etiqueta", "grupo", "fragmento"])
+        w.writerows(filas)
+    conteo = collections.Counter(r[3] for r in filas)
+    print(f"\n== segmentos de {k} s etiquetados ==")
+    for etq, n in conteo.most_common():
+        print(f"{etq:25s} {n}")
+    return filas
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{76}{p6\_etiquetar.py :: guardarKappa}\label{cod:p6_etiquetar:guardarKappa}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def guardarKappa(res, ruta):
+    kappa, acuerdo, clases, matriz, n = res
+    with open(ruta, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow([""] + clases)
+        for c, fila in zip(clases, matriz):
+            w.writerow([c] + list(fila))
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{77}{p6\_etiquetar.py :: mainProcess}\label{cod:p6_etiquetar:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    datos = leerEtiquetas()
+    print(len(datos), "etiquetas de", len({e["persona"] for e in datos}), "personas")
+    print(collections.Counter(e["persona"] for e in datos))
+    os.makedirs(os.path.join(BASE, "resultados"), exist_ok=True)
+    guardarKappa(kappaGrupo(datos), os.path.join(BASE, "resultados", "kappa_matriz_todas.csv"))
+    guardarKappa(kappaGrupo(datos, quitar_no_seguro=True), os.path.join(BASE, "resultados", "kappa_matriz_sin_no_seguro.csv"))
+    final = consenso(datos, leerFragmentos())
+    print("\n== etiqueta final por fragmento ==")
+    print(collections.Counter(x["etiqueta"] for x in final.values()).most_common())
+    with open(os.path.join(BASE, "resultados", "consenso_fragmentos.json"), "w", encoding="utf-8") as f:
+        json.dump(final, f, ensure_ascii=False, indent=1)
+    if len(argv) >= 2:
+        etiquetarSegmentos(float(argv[1]), final)
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p7\_atributos.py}
+\begin{cuadro}{78}{p7\_atributos.py :: cabecera y constantes}\label{cod:p7_atributos:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p7_atributos.py
+# Paso 7: de cada segmento saco atributos numericos
+#   - 20 estadisticas de la senal en el tiempo
+#   - atributos de frecuencia con la FFT (centroide, ancho de banda, rolloff, planitud,
+#     frecuencia dominante, entropia espectral y energia por bandas)
+#   - 13 MFCC (media y desviacion) y 12 chroma (media)
+# Las formulas estan en el informe; aqui esta como las calculo.
+
+import csv
+import os
+import sys
+import time
+
+import librosa
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from comun import BASE, SR
+
+SLOGANS_FINALES = ["RPP", "MINSA_DENGUE", "INCA_KOLA", "PLUS_ENERGIA", "CAJA_AREQUIPA",
+                   "CAJA_ICA", "CARITAS", "INNOVA_SCHOOLS", "HEYFIT", "MIBANCO"]
+BANDAS = [(0, 250), (250, 500), (500, 1000), (1000, 2000), (2000, 4000), (4000, 8000)]
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{79}{p7\_atributos.py :: estadisticasTiempo}\label{cod:p7_atributos:estadisticasTiempo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def estadisticasTiempo(y):
+    a = np.abs(y)
+    rms = np.sqrt(np.mean(y ** 2))
+    zcr = librosa.feature.zero_crossing_rate(y, frame_length=512, hop_length=256)[0]
+    # entropia de la energia: divido la senal en 20 pedazos y veo como se reparte la energia
+    trozos = np.array_split(y ** 2, 20)
+    p = np.array([t.sum() for t in trozos]) + 1e-12
+    p = p / p.sum()
+    q25, q50, q75 = np.percentile(y, [25, 50, 75])
+    return {
+        "t_media": y.mean(),
+        "t_desv": y.std(),
+        "t_var": y.var(),
+        "t_min": y.min(),
+        "t_max": y.max(),
+        "t_rango": y.max() - y.min(),
+        "t_rms": rms,
+        "t_media_abs": a.mean(),
+        "t_asimetria": stats.skew(y),
+        "t_curtosis": stats.kurtosis(y),
+        "t_q25": q25,
+        "t_mediana": q50,
+        "t_q75": q75,
+        "t_iqr": q75 - q25,
+        "t_factor_cresta": a.max() / (rms + 1e-12),
+        "t_energia": np.sum(y ** 2),
+        "t_entropia_energia": -np.sum(p * np.log2(p)),
+        "t_zcr_media": zcr.mean(),
+        "t_zcr_desv": zcr.std(),
+        "t_silencio": np.mean(a < 0.01),
+    }
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{80}{p7\_atributos.py :: atributosFFT}\label{cod:p7_atributos:atributosFFT}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def atributosFFT(y):
+    N = len(y)
+    X = np.abs(np.fft.rfft(y * np.hanning(N)))       # magnitud de la FFT
+    f = np.fft.rfftfreq(N, 1 / SR)
+    P = X ** 2
+    Pn = P / (P.sum() + 1e-12)                        # espectro normalizado (suma 1)
+    centroide = np.sum(f * Pn)
+    ancho = np.sqrt(np.sum(((f - centroide) ** 2) * Pn))
+    acum = np.cumsum(Pn)
+    rolloff = f[np.searchsorted(acum, 0.85)]
+    planitud = np.exp(np.mean(np.log(P + 1e-12))) / (np.mean(P) + 1e-12)
+    d = {
+        "f_centroide": centroide,
+        "f_ancho_banda": ancho,
+        "f_rolloff85": rolloff,
+        "f_planitud": planitud,
+        "f_dominante": f[np.argmax(P)],
+        "f_entropia": -np.sum(Pn * np.log2(Pn + 1e-12)),
+    }
+    for (a, b) in BANDAS:
+        d[f"f_banda_{a}_{b}"] = Pn[(f >= a) & (f < b)].sum()
+    return d
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{81}{p7\_atributos.py :: atributosMFCC}\label{cod:p7_atributos:atributosMFCC}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def atributosMFCC(y):
+    mf = librosa.feature.mfcc(y=y, sr=SR, n_mfcc=13, n_fft=512, hop_length=256)
+    ch = librosa.feature.chroma_stft(y=y, sr=SR, n_fft=2048, hop_length=512, tuning=0.0)   # afinacion fija: igual en la web
+    d = {}
+    for i in range(13):
+        d[f"mfcc{i+1}_media"] = mf[i].mean()
+        d[f"mfcc{i+1}_desv"] = mf[i].std()
+    for i in range(12):
+        d[f"chroma{i+1}"] = ch[i].mean()
+    return d
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{82}{p7\_atributos.py :: atributosSegmento}\label{cod:p7_atributos:atributosSegmento}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def atributosSegmento(y):
+    d = {}
+    d.update(estadisticasTiempo(y))
+    d.update(atributosFFT(y))
+    d.update(atributosMFCC(y))
+    return d
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{83}{p7\_atributos.py :: construirDataset}\label{cod:p7_atributos:construirDataset}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def construirDataset(k, max_otros_por_clase=20, semilla=7):
+    import soundfile as sf
+    tabla = pd.read_csv(os.path.join(BASE, f"etiquetas_segmentos_k{k}.csv"))
+    # los 10 slogans que mas aparecieron (segun el etiquetado del grupo); los demas
+    # anuncios (ASBANC, Head & Shoulders, Apuesta Total, InDrive) pasan a OTROS
+    tabla["etiqueta"] = tabla.etiqueta.where(tabla.etiqueta.isin(SLOGANS_FINALES), "OTROS")
+    slog = tabla[tabla.etiqueta != "OTROS"]
+    otros_anuncio = tabla[(tabla.etiqueta == "OTROS") & ~tabla.archivo.str.startswith("OTROS__")]
+    otros = tabla[tabla.archivo.str.startswith("OTROS__")]
+    # OTROS es casi toda la radio: uso todos los bloques OTROS que el grupo escucho (son muy variados:
+    # noticias, entrevistas, musica, humor) para que la red aprenda bien que NO es un slogan
+    n_otros = min(len(otros), max_otros_por_clase * slog.etiqueta.value_counts().max())
+    otros = otros.sample(n=n_otros, random_state=semilla)
+    usar = pd.concat([slog, otros_anuncio, otros]).reset_index(drop=True)
+    filas = []
+    t0 = time.time()
+    for _, r in usar.iterrows():
+        nombre_original = r.archivo.split("__", 1)[1]
+        y, _ = sf.read(os.path.join(BASE, "segmentos", f"k{k}", nombre_original), dtype="float32")
+        d = {"archivo": r.archivo, "grupo": r.grupo}
+        d.update(atributosSegmento(y))
+        d["etiqueta"] = r.etiqueta
+        filas.append(d)
+    df = pd.DataFrame(filas)
+    salida = os.path.join(BASE, f"dataset_k{k}.csv")
+    df.to_csv(salida, index=False)
+    print(f"{len(df)} filas x {df.shape[1] - 3} atributos en {time.time()-t0:.0f} s -> {salida}")
+    return df
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{84}{p7\_atributos.py :: mainProcess}\label{cod:p7_atributos:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    construirDataset(float(argv[1]))
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p8\_eda\_pca.py}
+\begin{cuadro}{85}{p8\_eda\_pca.py :: cabecera y constantes}\label{cod:p8_eda_pca:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p8_eda_pca.py
+# Paso 8: EDA, preparacion de datos y visualizacion con PCA
+#   - conteo por clase (para ver el desbalance)
+#   - histogramas de los atributos que mas separan las clases
+#   - ranking de atributos con ANOVA F e informacion mutua
+#   - preparacion: nulos, extremos (rango intercuartil), normalizacion, encoder de la clase
+#   - PCA en 3 componentes, centroides de cada clase y matriz de distancias entre centroides
+
+import os
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy.spatial.distance import cdist
+from sklearn.decomposition import PCA
+from sklearn.feature_selection import f_classif, mutual_info_classif
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+
+from comun import BASE
+
+CARPETA_FIG = os.path.join(BASE, "figuras")
+CARPETA_RES = os.path.join(BASE, "resultados")
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{86}{p8\_eda\_pca.py :: cargar}\label{cod:p8_eda_pca:cargar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def cargar(k):
+    df = pd.read_csv(os.path.join(BASE, f"dataset_k{k}.csv"))
+    atributos = [c for c in df.columns if c not in ("archivo", "grupo", "etiqueta")]
+    return df, atributos
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{87}{p8\_eda\_pca.py :: conteoClases}\label{cod:p8_eda_pca:conteoClases}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def conteoClases(df):
+    c = df.etiqueta.value_counts()
+    print(c.to_string())
+    c.to_csv(os.path.join(CARPETA_RES, "p8_conteo_clases.csv"))
+    return c
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{88}{p8\_eda\_pca.py :: rankingAtributos}\label{cod:p8_eda_pca:rankingAtributos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def rankingAtributos(df, atributos):
+    X = df[atributos].values
+    y = df.etiqueta.values
+    F, p = f_classif(X, y)
+    mi = mutual_info_classif(X, y, random_state=0)
+    r = pd.DataFrame({"atributo": atributos, "F_anova": F, "p_valor": p, "info_mutua": mi})
+    r["puesto_F"] = r.F_anova.rank(ascending=False)
+    r["puesto_MI"] = r.info_mutua.rank(ascending=False)
+    r["puesto_promedio"] = (r.puesto_F + r.puesto_MI) / 2
+    r = r.sort_values("puesto_promedio")
+    r.to_csv(os.path.join(CARPETA_RES, "p8_ranking_atributos.csv"), index=False)
+    print(r.head(15).to_string(index=False))
+    return r
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{89}{p8\_eda\_pca.py :: poderIndividual}\label{cod:p8_eda_pca:poderIndividual}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def poderIndividual(df, atributos):
+    # pruebo cada atributo SOLO con un arbol pequeno: si ninguno solo llega alto,
+    # se confirma que individualmente no diferencian las clases
+    from sklearn.model_selection import cross_val_score
+    from sklearn.tree import DecisionTreeClassifier
+    y = df.etiqueta.values
+    res = []
+    for a in atributos:
+        s = cross_val_score(DecisionTreeClassifier(max_depth=4, random_state=0),
+                            df[[a]].values, y, cv=5, scoring="f1_macro").mean()
+        res.append((a, s))
+    res = pd.DataFrame(res, columns=["atributo", "f1_macro_solo"]).sort_values("f1_macro_solo", ascending=False)
+    res.to_csv(os.path.join(CARPETA_RES, "p8_poder_individual.csv"), index=False)
+    print("mejor atributo solo:", res.iloc[0].to_dict())
+    return res
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{90}{p8\_eda\_pca.py :: histogramas}\label{cod:p8_eda_pca:histogramas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def histogramas(df, top):
+    clases = sorted(df.etiqueta.unique())
+    for a in top[:4]:
+        fig, ax = plt.subplots(figsize=(7, 3.2))
+        for c in clases:
+            ax.hist(df.loc[df.etiqueta == c, a], bins=25, alpha=0.45, density=True, label=c)
+        ax.set_title(a)
+        ax.legend(fontsize=6, ncol=3)
+        fig.tight_layout()
+        fig.savefig(os.path.join(CARPETA_FIG, f"p8_hist_{a}.png"), dpi=130)
+        plt.close(fig)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{91}{p8\_eda\_pca.py :: prepararDatos}\label{cod:p8_eda_pca:prepararDatos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def prepararDatos(df, atributos):
+    antes = len(df)
+    df = df.dropna(subset=atributos)
+    nulos = antes - len(df)
+    # extremos: fuera de [Q1 - 3 IQR, Q3 + 3 IQR] en algun atributo (uso 3 y no 1.5
+    # porque el audio tiene colas largas y no quiero borrar slogans validos)
+    q1, q3 = df[atributos].quantile(0.25), df[atributos].quantile(0.75)
+    iqr = q3 - q1
+    fuera = ((df[atributos] < q1 - 3 * iqr) | (df[atributos] > q3 + 3 * iqr)).sum(axis=1)
+    # quito la fila si tiene extremos en mas del 10 % de atributos
+    quitar = fuera > 0.10 * len(atributos)
+    print(f"nulos quitados: {nulos}   filas con extremos quitadas: {quitar.sum()} de {len(df)}")
+    df = df[~quitar].reset_index(drop=True)
+    enc = LabelEncoder().fit(df.etiqueta)
+    escala = StandardScaler().fit(df[atributos])
+    return df, enc, escala
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{92}{p8\_eda\_pca.py :: visualizarPCA}\label{cod:p8_eda_pca:visualizarPCA}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def visualizarPCA(df, atributos, escala):
+    Z = escala.transform(df[atributos])
+    pca = PCA(n_components=3, random_state=0).fit(Z)
+    P = pca.transform(Z)
+    print("varianza explicada:", np.round(pca.explained_variance_ratio_, 3),
+          "total", round(pca.explained_variance_ratio_.sum(), 3))
+    clases = sorted(df.etiqueta.unique())
+    fig = plt.figure(figsize=(8, 6.5))
+    ax = fig.add_subplot(111, projection="3d")
+    cmap = plt.get_cmap("tab20")
+    for i, c in enumerate(clases):
+        m = (df.etiqueta == c).values
+        ax.scatter(P[m, 0], P[m, 1], P[m, 2], s=6 if c == "OTROS" else 12,
+                   alpha=0.25 if c == "OTROS" else 0.8, color=cmap(i), label=c)
+    ax.set_xlabel("PC1")
+    ax.set_ylabel("PC2")
+    ax.set_zlabel("PC3")
+    ax.legend(fontsize=6, loc="upper left")
+    fig.tight_layout()
+    fig.savefig(os.path.join(CARPETA_FIG, "p8_pca3d.png"), dpi=140)
+    plt.close(fig)
+    # centroides y distancias
+    cent = pd.DataFrame([P[(df.etiqueta == c).values].mean(axis=0) for c in clases],
+                        index=clases, columns=["PC1", "PC2", "PC3"])
+    D = pd.DataFrame(cdist(cent.values, cent.values), index=clases, columns=clases)
+    cent.round(3).to_csv(os.path.join(CARPETA_RES, "p8_centroides.csv"))
+    D.round(3).to_csv(os.path.join(CARPETA_RES, "p8_distancias_centroides.csv"))
+    # pares mas cercanos y mas lejanos
+    pares = [(D.iloc[i, j], clases[i], clases[j]) for i in range(len(clases)) for j in range(i + 1, len(clases))]
+    pares.sort()
+    print("mas cercanos:", [(round(d, 2), a, b) for d, a, b in pares[:4]])
+    print("mas lejanos :", [(round(d, 2), a, b) for d, a, b in pares[-4:]])
+    return pca, cent, D
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{93}{p8\_eda\_pca.py :: mainProcess}\label{cod:p8_eda_pca:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    k = float(argv[1])
+    os.makedirs(CARPETA_FIG, exist_ok=True)
+    os.makedirs(CARPETA_RES, exist_ok=True)
+    df, atributos = cargar(k)
+    conteoClases(df)
+    df, enc, escala = prepararDatos(df, atributos)
+    r = rankingAtributos(df, atributos)
+    poderIndividual(df, atributos)
+    histogramas(df, list(r.atributo))
+    visualizarPCA(df, atributos, escala)
+    df.to_csv(os.path.join(BASE, f"dataset_k{k}_preparado.csv"), index=False)
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p9\_modelo.py}
+\begin{cuadro}{94}{p9\_modelo.py :: cabecera y constantes}\label{cod:p9_modelo:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p9_modelo.py
+# Paso 9: entrenamiento y verificacion
+#   - k-fold de 6 particiones (StratifiedGroupKFold): los bloques de una misma emision del
+#     anuncio van juntos al mismo fold, si no el modelo "veria" el mismo audio en train y test
+#   - SMOTE solo dentro del train de cada fold (nunca en test)
+#   - red neuronal (MLP) de 3 capas ocultas; pruebo varias cantidades de neuronas en la capa del medio
+#   - evaluo con: matriz de confusion, accuracy/precision/recall/F1, ROC-AUC uno contra todos,
+#     y grafico de ganancia (lift) por clase
+
+import json
+import os
+import sys
+import time
+
+import joblib
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from imblearn.over_sampling import SMOTE
+from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, classification_report,
+                             confusion_matrix, f1_score, roc_auc_score)
+from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+
+from comun import BASE
+
+CARPETA_FIG = os.path.join(BASE, "figuras")
+CARPETA_RES = os.path.join(BASE, "resultados")
+CARPETA_MOD = os.path.join(BASE, "modelo")
+NEURONAS_MEDIO = [8, 16, 32, 64, 128, 256]
+FOLDS = 6
+
+if __name__ == "__main__":
+    mainProcess(sys.argv)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{95}{p9\_modelo.py :: metaSmote}\label{cod:p9_modelo:metaSmote}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def metaSmote(y, minimo=1200):
+    # SMOTE sube cada slogan hasta 'minimo' filas sinteticas (OTROS queda como esta);
+    # si igualara todo a OTROS (~4300) serian ~47 000 filas y el entrenamiento seria muy lento
+    n = np.bincount(y)
+    return {c: max(int(n[c]), minimo) for c in range(len(n)) if n[c] < minimo}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{96}{p9\_modelo.py :: crearRed}\label{cod:p9_modelo:crearRed}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def crearRed(n_medio, semilla=0):
+    # 3 capas ocultas: 128 -> n_medio -> 64
+    return MLPClassifier(hidden_layer_sizes=(128, n_medio, 64), activation="relu",
+                         alpha=1e-3, learning_rate_init=1e-3, max_iter=400,
+                         early_stopping=True, validation_fraction=0.15,
+                         n_iter_no_change=20, random_state=semilla)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{97}{p9\_modelo.py :: validacionCruzada}\label{cod:p9_modelo:validacionCruzada}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def validacionCruzada(X, y, grupos, n_medio, guardar_prob=False):
+    skf = StratifiedGroupKFold(n_splits=FOLDS, shuffle=True, random_state=42)
+    prob = np.zeros((len(y), len(np.unique(y))))
+    f1s = []
+    for f, (tr, te) in enumerate(skf.split(X, y, grupos)):
+        esc = StandardScaler().fit(X[tr])
+        Xtr, Xte = esc.transform(X[tr]), esc.transform(X[te])
+        vecinos = max(1, min(5, np.bincount(y[tr]).min() - 1))
+        Xtr, ytr = SMOTE(sampling_strategy=metaSmote(y[tr]), k_neighbors=vecinos, random_state=f).fit_resample(Xtr, y[tr])
+        red = crearRed(n_medio, semilla=f).fit(Xtr, ytr)
+        prob[te] = red.predict_proba(Xte)
+        f1s.append(f1_score(y[te], prob[te].argmax(1), average="macro"))
+    return np.array(f1s), prob
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{98}{p9\_modelo.py :: barridoNeuronas}\label{cod:p9_modelo:barridoNeuronas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def barridoNeuronas(X, y, grupos):
+    filas = []
+    for n in NEURONAS_MEDIO:
+        t0 = time.time()
+        f1s, _ = validacionCruzada(X, y, grupos, n)
+        filas.append({"neuronas_medio": n, "f1_media": f1s.mean(), "f1_desv": f1s.std(),
+                      "segundos": time.time() - t0})
+        print(f"n={n:4d}  F1 macro = {f1s.mean():.3f} +- {f1s.std():.3f}")
+    r = pd.DataFrame(filas)
+    r.to_csv(os.path.join(CARPETA_RES, "p9_barrido_neuronas.csv"), index=False)
+    fig, ax = plt.subplots(figsize=(6, 3.2))
+    ax.errorbar(r.neuronas_medio, r.f1_media, yerr=r.f1_desv, marker="o", capsize=3)
+    ax.set_xscale("log", base=2)
+    ax.set_xlabel("neuronas en la capa del medio")
+    ax.set_ylabel("F1 macro (6 folds)")
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(os.path.join(CARPETA_FIG, "p9_barrido_neuronas.png"), dpi=140)
+    plt.close(fig)
+    # elijo el menor n cuyo F1 este a menos de una desviacion del mejor (red mas simple)
+    mejor = r.f1_media.idxmax()
+    ok = r[r.f1_media >= r.f1_media[mejor] - r.f1_desv[mejor]]
+    return int(ok.neuronas_medio.min())
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{99}{p9\_modelo.py :: graficoGanancia}\label{cod:p9_modelo:graficoGanancia}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def graficoGanancia(y, prob, clases):
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    for c in range(len(clases)):
+        if clases[c] == "OTROS":
+            continue
+        orden = np.argsort(-prob[:, c])
+        aciertos = np.cumsum(y[orden] == c) / max(1, (y == c).sum())
+        x = np.arange(1, len(y) + 1) / len(y)
+        ax.plot(x, aciertos, lw=1, label=clases[c])
+    ax.plot([0, 1], [0, 1], "k--", lw=0.8, label="azar")
+    ax.set_xlabel("% de segmentos revisados (ordenados por probabilidad)")
+    ax.set_ylabel("% del slogan encontrado")
+    ax.legend(fontsize=6, ncol=2)
+    fig.tight_layout()
+    fig.savefig(os.path.join(CARPETA_FIG, "p9_ganancia.png"), dpi=140)
+    plt.close(fig)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{100}{p9\_modelo.py :: evaluar}\label{cod:p9_modelo:evaluar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def evaluar(y, prob, clases):
+    pred = prob.argmax(1)
+    cm = confusion_matrix(y, pred)
+    pd.DataFrame(cm, index=clases, columns=clases).to_csv(os.path.join(CARPETA_RES, "p9_matriz_confusion.csv"))
+    fig, ax = plt.subplots(figsize=(8, 7))
+    ConfusionMatrixDisplay(cm, display_labels=clases).plot(ax=ax, xticks_rotation=60, colorbar=False)
+    fig.tight_layout()
+    fig.savefig(os.path.join(CARPETA_FIG, "p9_matriz_confusion.png"), dpi=140)
+    plt.close(fig)
+    rep = classification_report(y, pred, target_names=clases, output_dict=True, zero_division=0)
+    pd.DataFrame(rep).T.to_csv(os.path.join(CARPETA_RES, "p9_reporte_clases.csv"))
+    auc = roc_auc_score(y, prob, multi_class="ovr", average=None)
+    pd.Series(auc, index=clases).to_csv(os.path.join(CARPETA_RES, "p9_auc_por_clase.csv"))
+    graficoGanancia(y, prob, clases)
+    resumen = {"accuracy": accuracy_score(y, pred),
+               "f1_macro": f1_score(y, pred, average="macro"),
+               "auc_macro": float(np.mean(auc))}
+    # falsas alarmas como en la web: bloques OTROS donde algun slogan pasa el umbral
+    io = clases.index("OTROS")
+    otros = prob[y == io]
+    slog = np.delete(otros, io, axis=1).max(1)
+    for u in (0.5, 0.8, 0.9, 0.95):
+        resumen[f"falsa_alarma_otros_umbral_{u}"] = float(np.mean(slog >= u))
+    print(json.dumps(resumen, indent=1))
+    print(classification_report(y, pred, target_names=clases, zero_division=0))
+    return resumen
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{101}{p9\_modelo.py :: entrenarFinal}\label{cod:p9_modelo:entrenarFinal}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def entrenarFinal(X, y, n_medio, enc, atributos):
+    os.makedirs(CARPETA_MOD, exist_ok=True)
+    esc = StandardScaler().fit(X)
+    Xs = esc.transform(X)
+    vecinos = max(1, min(5, np.bincount(y).min() - 1))
+    Xs, ys = SMOTE(sampling_strategy=metaSmote(y), k_neighbors=vecinos, random_state=0).fit_resample(Xs, y)
+    red = crearRed(n_medio).fit(Xs, ys)
+    joblib.dump({"red": red, "escala": esc, "clases": list(enc.classes_),
+                 "atributos": atributos}, os.path.join(CARPETA_MOD, "modelo_slogans.joblib"))
+    print("modelo final guardado")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{102}{p9\_modelo.py :: mainProcess}\label{cod:p9_modelo:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess(argv):
+    k = float(argv[1])
+    os.makedirs(CARPETA_FIG, exist_ok=True)
+    os.makedirs(CARPETA_RES, exist_ok=True)
+    df = pd.read_csv(os.path.join(BASE, f"dataset_k{k}_preparado.csv"))
+    atributos = [c for c in df.columns if c not in ("archivo", "grupo", "etiqueta")]
+    enc = LabelEncoder().fit(df.etiqueta)
+    X, y, g = df[atributos].values, enc.transform(df.etiqueta), df.grupo.values
+    n = barridoNeuronas(X, y, g)
+    print("neuronas elegidas en la capa del medio:", n)
+    _, prob = validacionCruzada(X, y, g, n)
+    evaluar(y, prob, list(enc.classes_))
+    entrenarFinal(X, y, n, enc, atributos)
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p10\_web.py}
+\begin{cuadro}{103}{p10\_web.py :: cabecera y constantes}\label{cod:p10_web:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p10_web.py
+# Paso 10: pagina web en tiempo real
+#   - un hilo lee el streaming de RPP con ffmpeg (16 kHz mono) y lo corta en bloques de k segundos
+#   - a cada bloque le saco los mismos atributos del entrenamiento (p7) y lo clasifico con la red (p9)
+#   - regla para contar un slogan:
+#       * un bloque "sugiere" un slogan si la red le da probabilidad >= UMBRAL
+#       * los bloques del mismo slogan separados por menos de JUNTAR s forman UNA aparicion
+#         (asi un anuncio no se cuenta 3 veces si en medio un bloque salio OTROS)
+#       * la aparicion se confirma si tiene al menos 2 bloques; si no, queda como "probable"
+#   - de cada aparicion confirmada guardo el audio para poder verificar si acerto
+#   - la pagina muestra: el audio en vivo, la linea de tiempo, las apariciones y las estadisticas
+# Ejecutar:  python p10_web.py      y abrir http://localhost:8000
+
+import collections
+import csv
+import datetime
+import io
+import os
+import subprocess
+import threading
+import time
+from zoneinfo import ZoneInfo
+
+import imageio_ffmpeg
+import joblib
+import numpy as np
+import soundfile as sf
+from flask import Flask, Response, jsonify, render_template_string, send_from_directory
+
+from comun import BASE, SR
+from p7_atributos import atributosSegmento
+
+URL_RADIO = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.audio"
+K = float(os.environ.get("K_SEGUNDOS", "1"))
+UMBRAL = float(os.environ.get("UMBRAL", "0.8"))
+JUNTAR = float(os.environ.get("JUNTAR", "4"))      # segundos de hueco que todavia cuentan como el mismo anuncio
+MIN_BLOQUES = 2
+RUTA_MODELO = os.path.join(BASE, "modelo", "modelo_slogans.joblib")
+CARPETA_CLIPS = os.path.join(BASE, "clips_web")
+LIMA = ZoneInfo("America/Lima")
+MAX_LINEA = 3600                                   # ultima hora de bloques para la linea de tiempo
+MAX_CLIPS = 200
+
+NOMBRES = {"RPP": "RPP", "MINSA_DENGUE": "MINSA (dengue)", "INCA_KOLA": "Inca Kola",
+           "PLUS_ENERGIA": "Plus Energía", "CAJA_AREQUIPA": "Caja Arequipa", "CAJA_ICA": "Caja Ica",
+           "CARITAS": "Cáritas", "INNOVA_SCHOOLS": "Innova Schools", "HEYFIT": "Heyfit",
+           "MIBANCO": "Mibanco", "OTROS": "OTROS"}
+
+app = Flask(__name__)
+estado = {
+    "inicio": datetime.datetime.now(LIMA),
+    "linea": collections.deque(maxlen=MAX_LINEA),
+    "apariciones": [],
+    "abierta": None,         # aparicion que todavia puede crecer
+    "bloques": 0,
+    "ms": collections.deque(maxlen=200),
+    "conectado": False,
+    "error": "",
+    "audio": collections.deque(maxlen=int(40 / K)),   # ultimos 40 s de audio para los clips
+}
+candado = threading.Lock()
+
+PAGINA = open(os.path.join(BASE, "web_tiempo_real.html"), encoding="utf-8").read() \
+    if os.path.exists(os.path.join(BASE, "web_tiempo_real.html")) else "<h1>falta web_tiempo_real.html</h1>"
+
+if __name__ == "__main__":
+    mainProcess()
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{104}{p10\_web.py :: cargarModelo}\label{cod:p10_web:cargarModelo}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def cargarModelo():
+    if os.path.exists(RUTA_MODELO):
+        return joblib.load(RUTA_MODELO)
+    return None
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{105}{p10\_web.py :: clasificarBloque}\label{cod:p10_web:clasificarBloque}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def clasificarBloque(m, y):
+    if m is None:
+        return "SIN_MODELO", 0.0, []
+    d = atributosSegmento(y)
+    x = np.array([[d[a] for a in m["atributos"]]])
+    p = m["red"].predict_proba(m["escala"].transform(x))[0]
+    orden = np.argsort(p)[::-1][:3]
+    top = [(m["clases"][i], round(float(p[i]), 3)) for i in orden]
+    clase, prob = top[0]
+    if clase != "OTROS" and prob < UMBRAL:
+        return "OTROS", prob, top
+    return clase, prob, top
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{106}{p10\_web.py :: cerrarAparicion}\label{cod:p10_web:cerrarAparicion}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def cerrarAparicion(a):
+    # se llama cuando la aparicion ya no puede crecer
+    if a["bloques"] >= MIN_BLOQUES:
+        a["confirmada"] = True
+        guardarClip(a)
+        estado["apariciones"].append(a)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{107}{p10\_web.py :: guardarClip}\label{cod:p10_web:guardarClip}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def guardarClip(a):
+    os.makedirs(CARPETA_CLIPS, exist_ok=True)
+    nombre = f"{a['ini'].strftime('%Y%m%d_%H%M%S')}_{a['clase']}.wav"
+    t_fin = a["fin"].timestamp()
+    trozos = [y for (t, y) in estado["audio"] if a["ini"].timestamp() - 2 <= t <= t_fin + 1]
+    if trozos:
+        sf.write(os.path.join(CARPETA_CLIPS, nombre), np.concatenate(trozos), SR, subtype="PCM_16")
+        a["clip"] = nombre
+    viejos = sorted(os.listdir(CARPETA_CLIPS))
+    for v in viejos[:-MAX_CLIPS]:
+        os.remove(os.path.join(CARPETA_CLIPS, v))
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{108}{p10\_web.py :: registrar}\label{cod:p10_web:registrar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def registrar(clase, prob, top, y, ms):
+    ahora = datetime.datetime.now(LIMA)
+    with candado:
+        estado["bloques"] += 1
+        estado["ms"].append(ms)
+        estado["audio"].append((ahora.timestamp(), y))
+        estado["linea"].append({"t": ahora.strftime("%H:%M:%S"), "clase": clase, "prob": round(prob, 3)})
+        estado["top"] = top
+        a = estado["abierta"]
+        if clase not in ("OTROS", "SIN_MODELO"):
+            if a and a["clase"] == clase and (ahora - a["fin"]).total_seconds() <= JUNTAR:
+                a["fin"] = ahora
+                a["bloques"] += 1
+                a["probs"].append(prob)
+            else:
+                if a:
+                    cerrarAparicion(a)
+                estado["abierta"] = {"clase": clase, "ini": ahora, "fin": ahora, "bloques": 1,
+                                     "probs": [prob], "confirmada": False, "clip": None}
+        elif a and (ahora - a["fin"]).total_seconds() > JUNTAR:
+            cerrarAparicion(a)
+            estado["abierta"] = None
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{109}{p10\_web.py :: hiloRadio}\label{cod:p10_web:hiloRadio}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def hiloRadio():
+    m = cargarModelo()
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    largo = int(K * SR) * 2          # bytes por bloque (16 bits)
+    while True:
+        try:
+            proc = subprocess.Popen([ffmpeg, "-loglevel", "error", "-reconnect", "1",
+                                     "-reconnect_streamed", "1", "-i", URL_RADIO,
+                                     "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"],
+                                    stdout=subprocess.PIPE)
+            estado["conectado"] = True
+            buf = b""
+            while True:
+                datos = proc.stdout.read(4096)
+                if not datos:
+                    break
+                buf += datos
+                while len(buf) >= largo:
+                    bloque, buf = buf[:largo], buf[largo:]
+                    y = np.frombuffer(bloque, dtype=np.int16).astype(np.float32) / 32768.0
+                    t0 = time.perf_counter()
+                    clase, prob, top = clasificarBloque(m, y)
+                    registrar(clase, prob, top, y, (time.perf_counter() - t0) * 1000)
+        except Exception as e:
+            estado["error"] = str(e)
+        estado["conectado"] = False
+        time.sleep(5)                 # si se corta, espero y me reconecto
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{110}{p10\_web.py :: resumen}\label{cod:p10_web:resumen}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def resumen():
+    veces, segundos = collections.Counter(), collections.Counter()
+    for a in estado["apariciones"]:
+        veces[a["clase"]] += 1
+        segundos[a["clase"]] += (a["fin"] - a["ini"]).total_seconds() + K
+    return [{"slogan": c, "nombre": NOMBRES[c], "veces": veces[c], "segundos": round(segundos[c], 1)}
+            for c in NOMBRES if c != "OTROS"]
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{111}{p10\_web.py :: filaAparicion}\label{cod:p10_web:filaAparicion}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def filaAparicion(a):
+    return {"slogan": a["clase"], "nombre": NOMBRES.get(a["clase"], a["clase"]),
+            "inicio": a["ini"].strftime("%Y-%m-%d %H:%M:%S"), "fin": a["fin"].strftime("%H:%M:%S"),
+            "duracion": round((a["fin"] - a["ini"]).total_seconds() + K, 1),
+            "prob": round(float(np.mean(a["probs"])), 3), "bloques": a["bloques"], "clip": a["clip"]}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{112}{p10\_web.py :: inicio}\label{cod:p10_web:inicio}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+@app.route("/")
+def inicio():
+    return render_template_string(PAGINA, k=K, umbral=UMBRAL, juntar=JUNTAR, url=URL_RADIO,
+                                  nombres=NOMBRES)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{113}{p10\_web.py :: apiEstado}\label{cod:p10_web:apiEstado}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+@app.route("/api/estado")
+def apiEstado():
+    with candado:
+        ms = list(estado["ms"])
+        abierta = estado["abierta"]
+        return jsonify({
+            "linea": list(estado["linea"]),
+            "tabla": resumen(),
+            "apariciones": [filaAparicion(a) for a in reversed(estado["apariciones"][-100:])],
+            "probable": abierta["clase"] if abierta else None,
+            "top": estado.get("top", []),
+            "bloques": estado["bloques"],
+            "ms": round(float(np.mean(ms)), 1) if ms else 0,
+            "minutos": int((datetime.datetime.now(LIMA) - estado["inicio"]).total_seconds() // 60),
+            "inicio": estado["inicio"].strftime("%d/%m/%Y %H:%M"),
+            "conectado": estado["conectado"],
+            "ahora": datetime.datetime.now(LIMA).strftime("%H:%M:%S"),
+        })
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{114}{p10\_web.py :: apiCsv}\label{cod:p10_web:apiCsv}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+@app.route("/api/apariciones.csv")
+def apiCsv():
+    with candado:
+        filas = [filaAparicion(a) for a in estado["apariciones"]]
+    out = io.StringIO()
+    w = csv.DictWriter(out, fieldnames=["slogan", "nombre", "inicio", "fin", "duracion", "prob", "bloques", "clip"])
+    w.writeheader()
+    w.writerows(filas)
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=apariciones_rpp.csv"})
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{115}{p10\_web.py :: clip}\label{cod:p10_web:clip}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+@app.route("/clips/<path:nombre>")
+def clip(nombre):
+    return send_from_directory(CARPETA_CLIPS, nombre)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{116}{p10\_web.py :: mainProcess}\label{cod:p10_web:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess():
+    threading.Thread(target=hiloRadio, daemon=True).start()
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), threaded=True)
+\end{Verbatim}
+\end{cuadro}
+\subsection*{p11\_figuras\_informe.py}
+\begin{cuadro}{117}{p11\_figuras\_informe.py :: cabecera y constantes}\label{cod:p11_figuras_informe:cabecera}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+# p11_figuras_informe.py
+# Paso 11: tablas y figuras de evidencia para el informe
+#   A) cuadro de slogans: descripcion y hora real H:M:S:ms de inicio y fin de un ejemplo
+#   B) cuadro de 10 muestras por slogan: nombre del archivo, espectrograma y texto
+#   C) histogramas de las variables mas significativas, por slogan (slogan vs OTROS)
+#   D) ejemplo numerico de los atributos de un segmento de cada slogan
+
+import collections
+import datetime
+import json
+import os
+import textwrap
+
+import librosa
+import librosa.display
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from comun import BASE, SR, leerAudio
+from p5_segmentar import leerPalabras, textoDeBloque
+from p7_atributos import SLOGANS_FINALES
+
+CARPETA_FIG = os.path.join(BASE, "figuras")
+CARPETA_RES = os.path.join(BASE, "resultados")
+FRASES = {"RPP": "RPP, confianza y credibilidad por todos los medios",
+          "MINSA_DENGUE": "MINSA: una atencion a tiempo puede salvar tu vida",
+          "INCA_KOLA": "Inca Kola: cuando nos unimos, el Peru sabe mas rico",
+          "PLUS_ENERGIA": "Plus Energia: la energia que impulsa el desarrollo sostenible del Peru",
+          "CAJA_AREQUIPA": "Caja Arequipa: saca tu credito hoy",
+          "CAJA_ICA": "Caja Ica te acompana al ritmo de tu progreso",
+          "CARITAS": "Caritas: mira con el corazon",
+          "INNOVA_SCHOOLS": "Innova Schools: preparados para destacar en la vida real",
+          "HEYFIT": "Heyfit, la evolucion de las gaseosas",
+          "MIBANCO": "Mibanco, con el respaldo de Credicorp"}
+
+if __name__ == "__main__":
+    mainProcess()
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{118}{p11\_figuras\_informe.py :: horaReal}\label{cod:p11_figuras_informe:horaReal}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def horaReal(hora, segundos):
+    t0 = datetime.datetime.strptime(hora.replace("rpp_", ""), "%Y%m%d_%H%M%S")
+    t = t0 + datetime.timedelta(seconds=segundos)
+    return t.strftime("%H:%M:%S:") + f"{t.microsecond // 1000:03d}"
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{119}{p11\_figuras\_informe.py :: leerConsenso}\label{cod:p11_figuras_informe:leerConsenso}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def leerConsenso():
+    with open(os.path.join(CARPETA_RES, "consenso_fragmentos.json"), encoding="utf-8") as f:
+        return json.load(f)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{120}{p11\_figuras\_informe.py :: emisionesPorSlogan}\label{cod:p11_figuras_informe:emisionesPorSlogan}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def emisionesPorSlogan(final):
+    em = collections.defaultdict(list)
+    for fid, x in sorted(final.items()):
+        if x["etiqueta"] in SLOGANS_FINALES and x["zona"]:
+            em[x["etiqueta"]].append((fid, x))
+    return em
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{121}{p11\_figuras\_informe.py :: cuadroSlogans}\label{cod:p11_figuras_informe:cuadroSlogans}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def cuadroSlogans(em, final):
+    filas = []
+    for s in SLOGANS_FINALES:
+        fid, x = em[s][0]
+        a, b = x["zona"]
+        filas.append({"slogan": s, "descripcion": FRASES[s], "archivo": x["hora"], "fragmento": fid,
+                      "inicio": horaReal(x["hora"], a), "termino": horaReal(x["hora"], b),
+                      "apariciones_etiquetadas": len(em[s])})
+    otro = next((fid, x) for fid, x in sorted(final.items()) if x["etiqueta"] == "OTROS")
+    filas.append({"slogan": "OTROS", "descripcion": "noticias, musica, voz del locutor u otros anuncios",
+                  "archivo": otro[1]["hora"], "fragmento": otro[0],
+                  "inicio": horaReal(otro[1]["hora"], otro[1]["ini"]),
+                  "termino": horaReal(otro[1]["hora"], otro[1]["fin"]),
+                  "apariciones_etiquetadas": sum(x["etiqueta"] == "OTROS" for x in final.values())})
+    df = pd.DataFrame(filas)
+    df.to_csv(os.path.join(CARPETA_RES, "p11_cuadro_slogans.csv"), index=False)
+    print(df.to_string(index=False))
+    return df
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{122}{p11\_figuras\_informe.py :: cuadroMuestras}\label{cod:p11_figuras_informe:cuadroMuestras}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def cuadroMuestras(em, segs):
+    filas = []
+    cache_palabras = {}
+    for s in SLOGANS_FINALES:
+        lista = em[s][:10]
+        fig, ejes = plt.subplots(2, 5, figsize=(15, 6.4))
+        for j, (fid, x) in enumerate(lista):
+            a, b = x["zona"]
+            y = leerAudio(x["hora"], a, b)
+            if x["hora"] not in cache_palabras:
+                cache_palabras[x["hora"]] = leerPalabras(x["hora"])
+            texto = textoDeBloque(cache_palabras[x["hora"]], a - 0.3, b + 0.3)
+            archivos = segs[(segs.fragmento == fid) & (segs.etiqueta == s)].archivo.tolist()
+            archivo = archivos[0] if archivos else "-"
+            filas.append({"slogan": s, "muestra": j + 1, "archivo": archivo,
+                          "inicio": horaReal(x["hora"], a), "texto": texto})
+            ax = ejes[j // 5, j % 5]
+            S = librosa.power_to_db(librosa.feature.melspectrogram(y=y, sr=SR, n_mels=64), ref=np.max)
+            librosa.display.specshow(S, sr=SR, ax=ax, cmap="magma", x_axis="time")
+            ax.set_xlabel("")
+            nombre = archivo.replace(s + "__", "").replace(".wav", "")
+            ax.set_title(f"M{j + 1}: {s}__\n{nombre}\n" + "\n".join(textwrap.wrap(texto, 34)[:3]), fontsize=7)
+        for j in range(len(lista), 10):
+            ejes[j // 5, j % 5].axis("off")
+        fig.suptitle(f"{s}: {len(lista)} muestras (nombre del archivo, espectrograma mel y texto de Whisper)", fontsize=10)
+        fig.tight_layout()
+        fig.savefig(os.path.join(CARPETA_FIG, f"p11_muestras_{s}.png"), dpi=110)
+        plt.close(fig)
+    pd.DataFrame(filas).to_csv(os.path.join(CARPETA_RES, "p11_cuadro_muestras.csv"), index=False)
+    print("cuadro de muestras listo:", len(filas), "muestras")
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{123}{p11\_figuras\_informe.py :: histogramasPorSlogan}\label{cod:p11_figuras_informe:histogramasPorSlogan}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def histogramasPorSlogan(df, ranking, n_atr=2):
+    atr = ranking.atributo.tolist()[:n_atr]
+    fig, ejes = plt.subplots(5, 4, figsize=(13, 13))
+    otros = df[df.etiqueta == "OTROS"]
+    for i, s in enumerate(SLOGANS_FINALES):
+        d = df[df.etiqueta == s]
+        for j, a in enumerate(atr):
+            ax = ejes[i // 2, (i % 2) * 2 + j]
+            lo, hi = np.percentile(df[a], [1, 99])
+            bins = np.linspace(lo, hi, 30)
+            ax.hist(otros[a], bins=bins, density=True, alpha=0.45, color="#9aa5a2", label="OTROS")
+            ax.hist(d[a], bins=bins, density=True, alpha=0.75, color="#0f6e5a", label=s)
+            ax.set_title(f"{s} - {a}", fontsize=8)
+            ax.tick_params(labelsize=6)
+            if i == 0 and j == 0:
+                ax.legend(fontsize=6)
+    fig.suptitle("Histogramas de las 2 variables mas significativas: cada slogan (verde) frente a OTROS (gris)", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(os.path.join(CARPETA_FIG, "p11_histogramas_por_slogan.png"), dpi=120)
+    plt.close(fig)
+    print("histogramas por slogan:", atr)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{124}{p11\_figuras\_informe.py :: ejemploAtributos}\label{cod:p11_figuras_informe:ejemploAtributos}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def ejemploAtributos(df):
+    cols = ["t_rms", "t_zcr_media", "t_curtosis", "t_entropia_energia", "f_centroide", "f_rolloff85",
+            "f_planitud", "f_dominante", "f_entropia", "mfcc1_media", "mfcc2_media"]
+    ej = df.groupby("etiqueta").head(1).set_index("etiqueta")[cols]
+    ej = ej.loc[[c for c in SLOGANS_FINALES + ["OTROS"] if c in ej.index]]
+    ej.round(4).to_csv(os.path.join(CARPETA_RES, "p11_ejemplo_atributos.csv"))
+    print(ej.round(3).to_string())
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{125}{p11\_figuras\_informe.py :: mainProcess}\label{cod:p11_figuras_informe:mainProcess}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def mainProcess():
+    final = leerConsenso()
+    em = emisionesPorSlogan(final)
+    segs = pd.read_csv(os.path.join(BASE, "etiquetas_segmentos_k1.0.csv"))
+    cuadroSlogans(em, final)
+    cuadroMuestras(em, segs)
+    df = pd.read_csv(os.path.join(BASE, "dataset_k1.0.csv"))
+    ranking = pd.read_csv(os.path.join(CARPETA_RES, "p8_ranking_atributos.csv"))
+    histogramasPorSlogan(df, ranking)
+    ejemploAtributos(df)
+\end{Verbatim}
+\end{cuadro}

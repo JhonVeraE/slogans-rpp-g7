@@ -1,0 +1,52 @@
+[aac @ 0000022d05041640] decode_band_types: Input buffer exhausted before END element found
+[aist#0:0/aac @ 0000022d050615c0] [dec:aac @ 0000022d05040dc0] Error submitting packet to decoder: Invalid data found when processing input
+[aac @ 000001b93f930a00] decode_band_types: Input buffer exhausted before END element found
+[aist#0:0/aac @ 000001b93f850c00] [dec:aac @ 000001b93f930500] Error submitting packet to decoder: Invalid data found when processing input
+[aac @ 000001e8855d34c0] decode_band_types: Input buffer exhausted before END element found
+[aist#0:0/aac @ 000001e885510c00] [dec:aac @ 000001e8855d2bc0] Error submitting packet to decoder: Invalid data found when processing input
+[aac @ 0000028e609f1ac0] decode_band_types: Input buffer exhausted before END element found
+[aist#0:0/aac @ 0000028e609ff3c0] [dec:aac @ 0000028e609f15c0] Error submitting packet to decoder: Invalid data found when processing input
+[aac @ 00000260c1b92280] decode_band_types: Input buffer exhausted before END element found
+[aist#0:0/aac @ 00000260c1ad0c00] [dec:aac @ 00000260c1ad1dc0] Error submitting packet to decoder: Invalid data found when processing input
+[aac @ 0000019bf0012880] decode_band_types: Input buffer exhausted before END element found
+[aist#0:0/aac @ 0000019beff5f3c0] [dec:aac @ 0000019beff517c0] Error submitting packet to decoder: Invalid data found when processing input
+[aac @ 000001cb37be2800] decode_band_types: Input buffer exhausted before END element found
+[aist#0:0/aac @ 000001cb37b2f3c0] [dec:aac @ 000001cb37b21740] Error submitting packet to decoder: Invalid data found when processing input
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_093659.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_103700.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_113701.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_123701.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_133702.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_143703.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_153703.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_163704.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_173705.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_183705.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_193706.wav
+ya existe C:\Users\verae\OneDrive\Desktop\Examen_Final_Analitica\wav\rpp_20261215_203707.wav
+rpp_20261216_013147.aac -> wav  (115.5 MB, 7.1 s)
+rpp_20261216_023148.aac -> wav  (115.2 MB, 7.4 s)
+rpp_20261216_033148.aac -> wav  (115.2 MB, 8.2 s)
+rpp_20261216_043149.aac -> wav  (115.2 MB, 14.2 s)
+rpp_20261216_053149.aac -> wav  (115.2 MB, 13.7 s)
+rpp_20261216_063150.aac -> wav  (115.2 MB, 10.4 s)
+rpp_20261216_073151.aac -> wav  (115.2 MB, 6.1 s)
+ya existe rpp_20261215_093659
+ya existe rpp_20261215_103700
+ya existe rpp_20261215_113701
+ya existe rpp_20261215_123701
+ya existe rpp_20261215_133702
+ya existe rpp_20261215_143703
+ya existe rpp_20261215_153703
+ya existe rpp_20261215_163704
+ya existe rpp_20261215_173705
+ya existe rpp_20261215_183705
+ya existe rpp_20261215_193706
+ya existe rpp_20261215_203707
+rpp_20261216_013147: 285 s
+rpp_20261216_023148: 297 s
+rpp_20261216_033148: 272 s
+rpp_20261216_043149: 281 s
+rpp_20261216_053149: 276 s
+rpp_20261216_063150: 298 s
+rpp_20261216_073151: 311 s
