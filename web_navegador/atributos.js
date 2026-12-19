@@ -227,7 +227,8 @@
 
   // ---------- red neuronal (MLP de scikit-learn) ----------
   function clasificar(modelo, d) {
-    let a = modelo.atributos.map((n, i) => (d[n] - modelo.media[i]) / modelo.escala[i]);
+    // un atributo indefinido (p. ej. asimetria de un bloque en silencio total, 0/0) se reemplaza por la media
+    let a = modelo.atributos.map((n, i) => (Number.isFinite(d[n]) ? (d[n] - modelo.media[i]) / modelo.escala[i] : 0));
     modelo.capas.forEach((capa, j) => {
       const W = capa.W, b = capa.b, out = new Float64Array(b.length);
       for (let o = 0; o < b.length; o++) {

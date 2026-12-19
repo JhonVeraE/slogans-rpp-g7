@@ -7,6 +7,7 @@
 \usepackage{graphicx,float,array,longtable,multirow,booktabs,xcolor,colortbl,caption,subcaption}
 \usepackage{amsmath,amssymb}
 \usepackage{fancyvrb}
+\usepackage{fvextra}
 \usepackage[most]{tcolorbox}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric}
@@ -20,7 +21,7 @@
 \captionsetup{font=small,labelfont=bf}
 \setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
 \fvset{fontfamily=courier,tabsize=4}
-\RecustomVerbatimEnvironment{Verbatim}{Verbatim}{formatcom=\codigo,tabsize=4}
+\RecustomVerbatimEnvironment{Verbatim}{Verbatim}{formatcom=\codigo,tabsize=4,breaklines=true,breakanywhere=true}
 
 % cuadro numerado para el codigo fuente
 \newcounter{cuadrocod}
@@ -31,7 +32,7 @@
 
 \input{tablas.tex}
 \newcommand{\URLweb}{\url{https://rpp-slogans-g7.veraejhonantony.workers.dev}}
-\newcommand{\URLevidencia}{\url{https://github.com/POR-DEFINIR}}
+\newcommand{\URLevidencia}{\url{https://github.com/JhonVeraE/slogans-rpp-g7}}
 \newcommand{\URLetiquetado}{\url{https://rpp-etiquetado.pages.dev}}
 
 \begin{document}
@@ -42,7 +43,7 @@
 % ---------------------------------------------------------------- titulo
 \begin{center}
 {\LARGE\bfseries Identificación automática de slogans de marcas\\[2pt] en la transmisión en vivo de radio RPP}\\[10pt]
-{\large Analítica de Datos -- Examen Final 2026-II (Grupo \#)}\\[8pt]
+{\large Analítica de Datos -- Examen Final 2026-II (Grupo 7)}\\[8pt]
 Bonifacio Cutipa, Jhosep Angel \quad
 Ccohuanqui Chancoaña, Gian Cristofer \quad
 Cordova Holguin, Abed Leonel \\
@@ -60,7 +61,7 @@ transcribimos con Whisper. Con las frases que más se repiten y una huella de au
 y elegimos \textbf{10 slogans} más la clase OTROS. Los 5 integrantes etiquetamos a mano \textbf{735 fragmentos}
 (883 etiquetas) en una página web propia; el kappa de Cohen entre dos personas fue \textbf{\KappaTodos}
 con todas las etiquetas y \textbf{\KappaSin} sin la opción ``no estoy seguro''. Elegimos bloques de
-\textbf{k = 1 s}, sacamos 70 atributos por bloque (estadísticas, FFT y MFCC) y entrenamos una red neuronal
+\textbf{k = 1 s}, sacamos 70 atributos por bloque (estadísticas, FFT, MFCC y chroma) y entrenamos una red neuronal
 de 3 capas ocultas con k-fold por grupos y SMOTE. El modelo llegó a un F1 macro de \textbf{\FMacro},
 accuracy de \textbf{\Accuracy\%} y AUC de \textbf{\AucMacro}. Finalmente publicamos una página que escucha
 RPP en vivo y cuenta cada slogan en tiempo real: \URLweb.
@@ -177,8 +178,8 @@ los centroides de cada clase.
 (los bloques de un mismo anuncio van juntos al mismo fold) y \textbf{SMOTE} \cite{smote} solo dentro del
 entrenamiento. Probamos varias cantidades de neuronas en la capa del medio y evaluamos con 4 técnicas.
 
-\textbf{12. Web en tiempo real.} Un servidor lee el streaming, corta bloques de 1 s, saca los mismos
-atributos, los clasifica y muestra la línea de tiempo y las estadísticas.
+\textbf{12. Web en tiempo real.} Una página web que corre en el navegador escucha el streaming, corta bloques
+de 1 s, saca los mismos atributos, los clasifica con la red y muestra la línea de tiempo y las estadísticas.
 
 % ---------------------------------------------------------------- 4
 \newpage
@@ -282,7 +283,7 @@ Figuras de la Sección~\ref{sec:etq}).
 \textbf{1.07 s} (Cáritas) y 1.26--1.47 s (Heyfit, Mibanco, Caja Arequipa) hasta 3.75 s (RPP). Con $k \geq 3$ s el
 bloque mezcla el slogan con el anuncio siguiente (``Mamita, a ti que te\dots'') y, con la regla de
 ``cubrir al menos la mitad del bloque'', un slogan de 1.1 s nunca llegaría a ser etiqueta de un bloque de 3 s.
-\item \textbf{Tiempo real}: la web clasifica un bloque de 1 s en unos 30--130 ms, así que hay margen.
+\item \textbf{Tiempo real}: la web clasifica un bloque de 1 s en unos 20--60 ms, así que hay margen.
 \end{itemize}
 
 Con $k = 1$ s, \texttt{segmentarTodo} (\cod{p5_segmentar:segmentarTodo}) cortó \textbf{5\,160 bloques},
@@ -483,7 +484,7 @@ con un modelo más simple, la selección de atributos sí sería necesaria.
 
 \subsection{Visualización de patrones}\label{sec:pca}
 Con PCA (\cod{p8_eda_pca:visualizarPCA}) proyectamos los 70 atributos normalizados a 3 componentes, que juntas
-explican el \textbf{39.3\%} de la varianza (18.1\%, 11.7\% y 9.5\%).
+explican el \textbf{39.2\%} de la varianza (18.1\%, 11.7\% y 9.5\%).
 
 \begin{figure}[H]\centering
 \includegraphics[width=.72\linewidth]{../figuras/p8_pca3d.png}
@@ -503,10 +504,10 @@ hay mucho solapamiento: la separación completa necesita las otras dimensiones, 
 \end{tabular}
 \end{table}
 
-\textbf{Dónde hay cercanía.} Caja Ica--Mibanco (1.49), Caja Arequipa--Heyfit (1.49) y Mibanco--Plus Energía (1.50):
-los tres primeros son anuncios de entidades financieras con locutor y fondo musical parecido. También OTROS--RPP (1.76):
+\textbf{Dónde hay cercanía.} Caja Ica--Mibanco (1.50), Mibanco--Plus Energía (1.51) y Caja Arequipa--Heyfit (1.52):
+los tres primeros son anuncios de entidades financieras con locutor y fondo musical parecido. También OTROS--RPP (1.73):
 el slogan de RPP lo dicen voces de la misma radio, con el mismo sonido que las noticias.
-\textbf{Dónde hay separación.} Caja Arequipa--Inca Kola (7.09), Inca Kola--MINSA (6.95) e Innova--MINSA (6.41):
+\textbf{Dónde hay separación.} Caja Arequipa--Inca Kola (7.09), Inca Kola--MINSA (6.94) e Innova--MINSA (6.40):
 Inca Kola es un jingle cantado con muchos graves y MINSA un locutor serio sin música, así que es difícil confundirlos.
 
 \subsection{Entrenamiento del modelo}\label{sec:modelo}
@@ -580,23 +581,35 @@ qué fracción de bloques OTROS tiene algún slogan con probabilidad mayor o igu
 pide al menos 2 bloques seguidos.
 
 \subsection{Visualización de resultados: página web en tiempo real}\label{sec:web}
-\texttt{p10\_web.py} (\cod{p10_web:hiloRadio}) corre en un servidor: un hilo lee el streaming con ffmpeg
-(16 kHz mono), corta bloques de 1 s, saca los mismos 70 atributos (\cod{p7_atributos:atributosSegmento}), los
-normaliza con el mismo escalador y los clasifica con la red (\cod{p10_web:clasificarBloque}). La regla para contar
-(\cod{p10_web:registrar}):
+La web corre \textbf{en el navegador} de quien la abre, sin servidor propio: es una página estática publicada
+gratis en Cloudflare. Al pulsar el botón, el navegador reproduce el streaming oficial de RPP, lo pasa a 16 kHz y
+cada segundo de audio va a \texttt{procesarBloque} (\cod{app:procesarBloque}). Ahí se calculan los
+\textbf{mismos 70 atributos} que en Python, pero escritos en JavaScript (\cod{atributos:atributosSegmento}), y la
+red los clasifica (\cod{atributos:clasificar}) con los pesos y el escalador exportados del modelo entrenado
+(\cod{p10b_exportar_web:exportarModelo}).
+
+Para no tener dos modelos distintos, \texttt{p10b\_exportar\_web.py} también exporta los filtros mel y chroma de
+librosa, y comparamos los atributos de JavaScript con los de Python en los mismos bloques de audio: la mayor
+diferencia fue de $1.1\times10^{-6}$ desviaciones estándar y las probabilidades difieren en menos de $10^{-7}$,
+es decir, la web da \textbf{el mismo resultado} que el modelo evaluado en la Sección~\ref{sec:verif}.
+
+La regla para contar (\cod{app:registrar}):
 \begin{itemize}
 \item un bloque sugiere un slogan si su probabilidad es $\geq 0.8$;
-\item los bloques del mismo slogan separados por menos de 4 s forman \textbf{una sola aparición}, para que un
+\item los bloques del mismo slogan separados por 4 s o menos forman \textbf{una sola aparición}, para que un
 anuncio no se cuente dos o tres veces si en medio un bloque salió OTROS;
-\item la aparición se confirma si tiene al menos 2 bloques, y se guarda su audio para poder verificarla.
+\item la aparición se confirma si tiene al menos 2 bloques (\cod{app:cerrar}), y se guarda su audio para poder
+verificarla escuchándolo.
 \end{itemize}
-La página (Figura~\ref{fig:web}) permite escuchar la radio, ver la línea de tiempo de cada bloque, la clase
-asignada automáticamente y las estadísticas de veces y tiempo de cada slogan desde que se inició.
+La página (Figura~\ref{fig:web}) permite escuchar la radio en vivo y muestra: el espectro del audio, la clase del
+último segundo con las 5 probabilidades más altas, la línea de tiempo con el color de la clase de cada segundo,
+las estadísticas de veces y tiempo al aire de cada slogan, y la tabla de apariciones con su audio. El historial se
+guarda en el navegador y se puede descargar en CSV. Clasificar un bloque toma entre 20 y 60 ms.
 Dirección: \URLweb.
 
 \begin{figure}[H]\centering
 \includegraphics[width=.92\linewidth]{../evidencia/capturas_web/web_tiempo_real.png}
-\caption{Página web en tiempo real.}\label{fig:web}
+\caption{Página web en tiempo real publicada, el 19/12/2026 a las 17:15 (hora de Lima), tras 10 minutos escuchando RPP: 641 bloques analizados, 32 ms por bloque y una aparición confirmada de RPP (3 bloques, probabilidad media 0.999) con su audio. Los bloques sueltos de otros slogans en la línea de tiempo no se contaron porque no tenían un segundo bloque cerca.}\label{fig:web}
 \end{figure}
 
 % ---------------------------------------------------------------- 5
@@ -614,9 +627,9 @@ Dirección: \URLweb.
 7. Segmentación & k = 1 s, 5\,160 bloques renombrados con su etiqueta & Sec.~\ref{sec:k}, Fig.~\ref{fig:nombres}\\\hline
 8. Dataset & 5\,160 filas $\times$ 70 atributos (20 tiempo + 12 FFT + 38 librosa) & Sec.~\ref{sec:dataset}\\\hline
 9. EDA y preparación & 0 nulos, 36 filas extremas quitadas, mejor atributo solo F1 = 0.126 & Sec.~\ref{sec:eda}, \ref{sec:prep}\\\hline
-10. PCA & 39.3\% de varianza en 3D; distancias de 1.49 a 7.09 entre centroides & Tabla~\ref{tab:centroides}\\\hline
+10. PCA & 39.2\% de varianza en 3D; distancias de 1.50 a 7.09 entre centroides & Tabla~\ref{tab:centroides}\\\hline
 11. Modelo & MLP 128-\NeuronasElegidas-64; F1 macro \FMacro, accuracy \Accuracy\%, AUC \AucMacro & Sec.~\ref{sec:modelo}, \ref{sec:verif}\\\hline
-12. Web & clasifica 1 s de audio en 30--130 ms; cuenta apariciones y guarda su audio & Sec.~\ref{sec:web}\\\hline
+12. Web & corre en el navegador y clasifica 1 s de audio en 20--60 ms; cuenta apariciones y guarda su audio & Sec.~\ref{sec:web}\\\hline
 \end{tabular}
 \end{table}
 
@@ -636,15 +649,15 @@ por el uso de ``No estoy seguro'' en radio normal; aprendimos que esa opción de
 \item \textbf{Elección de k:} k = 1 s es el tamaño que conserva los slogans cortos: la mediana de duración marcada va
 de 1.07 s a 3.75 s; con $k \geq 3$ s el bloque mezcla el slogan con el anuncio siguiente. \emph{(Sec.~\ref{sec:k}, Tabla~\ref{tab:k})}
 \item \textbf{Atributos:} ningún atributo sirve solo (el mejor llega a F1 = 0.126), pero juntos sí: la red llega a
-F1 = \FMacro, es decir, \textbf{la combinación multiplica por más de 6} el poder del mejor atributo individual.
+F1 = \FMacro, es decir, \textbf{la combinación multiplica por más de 5} el poder del mejor atributo individual.
 \emph{(Sec.~\ref{sec:prep}, Tabla~\ref{tab:individual})}
 \item \textbf{Visualización:} los slogans financieros (Caja Ica, Mibanco, Plus, Caja Arequipa) están a menos de 1.6
-unidades entre sí en el PCA, mientras que Inca Kola y MINSA están a 6.95; los errores del modelo siguen ese mismo patrón.
+unidades entre sí en el PCA, mientras que Inca Kola y MINSA están a 6.94; los errores del modelo siguen ese mismo patrón.
 \emph{(Sec.~\ref{sec:pca}, Tabla~\ref{tab:centroides})}
 \item \textbf{Modelo:} el k-fold por grupos con SMOTE dio F1 macro \FMacro{} y AUC \AucMacro; más neuronas en la capa
 del medio no mejoraron de forma clara (todas las configuraciones dentro de una desviación), así que basta una red
 pequeña. \emph{(Sec.~\ref{sec:modelo}, Tabla~\ref{tab:barrido})}
-\item \textbf{Tiempo real:} clasificar 1 s de audio toma entre 30 y 130 ms (3\% a 13\% del tiempo disponible), así que
+\item \textbf{Tiempo real:} clasificar 1 s de audio toma entre 20 y 60 ms en el navegador (2\% a 6\% del tiempo disponible), así que
 el sistema puede seguir a la radio sin atrasarse. \emph{(Sec.~\ref{sec:web})}
 \end{enumerate}
 
@@ -652,17 +665,18 @@ el sistema puede seguir a la radio sin atrasarse. \emph{(Sec.~\ref{sec:web})}
 \newpage
 \section{Recomendaciones}
 \begin{enumerate}
-\item \textbf{Más ejemplos de OTROS de todo el día.} Al probar la web de noche (programa de humor y conversación)
-aparecieron detecciones falsas que no se veían en el k-fold, porque los fragmentos etiquetados son sobre todo de
-noticias. \emph{Viabilidad}: los bloques lejos de cualquier detección de la huella son OTROS casi seguro; tomar
-1\,000 bloques más de cada franja horaria y revisar una muestra a mano cuesta poco (el etiquetado de un fragmento
-de OTROS tomó una mediana de 13 s por persona).
+\item \textbf{Etiquetar más horas de la noche y la madrugada.} En una primera prueba de la web de noche (programa de
+humor y conversación) aparecieron detecciones falsas, porque los fragmentos escuchados eran sobre todo de horas de
+noticias. Por eso entrenamos con todos los bloques OTROS (4\,374) y la red ahora da \FaOcho\% de falsas alarmas
+con umbral 0.8 en el k-fold; aun así, las horas de entretenimiento siguen con pocos ejemplos.
+\emph{Viabilidad}: la página de etiquetado ya existe; cargar 100 fragmentos más de esas horas toma unos 20 minutos
+por persona (la mediana de escucha de un fragmento OTROS fue de 13 s).
 \item \textbf{Usar la huella de audio junto con la red.} La huella encontró las apariciones con similitud $\geq 0.85$
 casi sin errores. \emph{Viabilidad}: en la web se puede calcular la similitud del bloque con la referencia del slogan
 que propone la red y confirmar solo si ambas coinciden; la huella de un bloque de 1 s se calcula en milisegundos.
 \item \textbf{Ventanas con traslape.} Hoy los bloques no se traslapan; con un salto de 0.5 s cada slogan corto tendría
 el doble de bloques y la regla de ``2 bloques seguidos'' sería más fácil de cumplir. \emph{Viabilidad}: duplica el
-cálculo (de 30--130 ms a 60--260 ms por segundo), que sigue dentro del tiempo real.
+cálculo (de 20--60 ms a 40--120 ms por segundo), que sigue dentro del tiempo real.
 \item \textbf{Un modelo que vea el espectrograma completo.} Una red convolucional sobre el espectrograma mel podría
 aprender el ``dibujo'' del slogan que se ve en las Figuras de muestras. \emph{Viabilidad}: ya tenemos los 5\,160 bloques
 etiquetados; se entrena en la misma GPU que usamos para Whisper.

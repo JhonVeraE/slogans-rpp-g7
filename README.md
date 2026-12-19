@@ -5,6 +5,7 @@ datos procesados y las evidencias de cada paso. El audio (25 h, ~1.4 GB) no se s
 
 **Web en tiempo real:** https://rpp-slogans-g7.veraejhonantony.workers.dev
 **Página de etiquetado del grupo:** https://rpp-etiquetado.pages.dev
+**Informe final:** [final_ae2_g7_bonifacio.ccohuanqui.cordova.farfan.vera.pdf](final_ae2_g7_bonifacio.ccohuanqui.cordova.farfan.vera.pdf)
 
 Integrantes: Bonifacio Cutipa Jhosep Angel · Ccohuanqui Chancoaña Gian Cristofer ·
 Cordova Holguin Abed Leonel · Farfan Padilla Bryan Percy · Vera Estela Jhon Antony

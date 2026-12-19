@@ -35,7 +35,7 @@ async function cargarModelo() {
   modelo = await (await fetch("modelo.json")).json();
   const capas = modelo.capas.slice(0, -1).map((c) => c.b.length).join(" · ");
   $("modeloInfo").textContent = `Modelo: red neuronal MLP (${modelo.atributos.length} → ${capas} → ${modelo.clases.length}) · bloques de 1 s · umbral ${UMBRAL}`;
-  $("estado").textContent = "Modelo listo. Pulsa ▶ para escuchar RPP y analizar en vivo.";
+  $("estado").textContent = "Modelo listo. Pulsa \u25B6 para escuchar RPP y analizar en vivo.";
 }
 
 async function iniciar() {
@@ -82,7 +82,7 @@ function pausar() {                  // pausa: deja de escuchar y de analizar (c
     audio.pause(); buffer = new Float32Array(0);
     if (abierta) { cerrar(abierta); abierta = null; }
     $("insignia").className = "insignia"; $("conex").textContent = "En pausa";
-    $("repTitulo").textContent = "En pausa"; $("estado").textContent = "Pulsa ▶ para seguir escuchando y analizando.";
+    $("repTitulo").textContent = "En pausa"; $("estado").textContent = "Pulsa \u25B6 para seguir escuchando y analizando.";
   } else {
     audio.src = URL_RADIO + "?t=" + Date.now(); audio.play().catch(() => {});   // vuelve al directo
     $("repTitulo").textContent = "Escuchando RPP en vivo";
