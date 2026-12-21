@@ -15,13 +15,13 @@ import numpy as np
 import soundfile as sf
 
 from comun import BASE, SR, huella, leerAudio
-from p7_atributos import atributosSegmento
+from p7_atributos import SLOGANS_FINALES, atributosSegmento
 
 CARPETA = os.path.join(BASE, "web_navegador")
 
 
-def exportarHuellas(nombres=("CARITAS", "MIBANCO")):
-    # plantilla del anuncio real de los slogans que la web confirma comparando el audio
+def exportarHuellas(nombres=SLOGANS_FINALES):
+    # plantilla del anuncio real de cada slogan: la web confirma comparando el audio
     ref = {f["nombre"]: f for f in csv.DictReader(open(os.path.join(BASE, "slogans.csv"), encoding="utf-8"))}
     plantillas = {}
     for s in nombres:

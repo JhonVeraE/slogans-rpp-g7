@@ -178,7 +178,7 @@ def tablaContinua():
     for _, f in a.iterrows():
         nom = "\\textbf{Total}" if f.slogan == "TOTAL" else e(f.slogan)
         filas += f"{nom} & {f.reales} & {f.detectadas_pct}\\% & {f.contadas} & {f.falsas}\\\\\\hline\n"
-    nombres = {"actual": "Actual: con huella en Mibanco y Cáritas", "anterior": "Anterior: sin huella", "solo2": "Siempre 2 bloques",
+    nombres = {"actual": "Actual: huella en los 10 slogans", "parcial": "Huella solo en Mibanco y Cáritas", "anterior": "Sin huella", "solo2": "Siempre 2 bloques",
                "traslape2": "Salto 0.5 s, 2 ventanas", "traslape3": "Salto 0.5 s, 3 ventanas"}
     reglas = ""
     for k, nom in nombres.items():
@@ -189,11 +189,12 @@ def tablaContinua():
     tr = r[(r.regla == "traslape2") & (r.slogan == "TOTAL")].iloc[0]
     ant = r[r.regla == "anterior"].set_index("slogan")
     act = a.set_index("slogan")
-    extra = "".join(macro(f"{n}{q}", tab.loc[s, c]) for n, s in (("Cari", "CARITAS"), ("Mib", "MIBANCO"))
-                    for q, tab, c in (("AntFalsas", ant, "falsas"), ("AntContadas", ant, "contadas"), ("Falsas", act, "falsas"),
-                                      ("Contadas", act, "contadas"), ("Det", act, "detectadas_pct")))
-    extra += macro("AntFalsasTotal", ant.loc["TOTAL", "falsas"]) + macro("AntContadasTotal", ant.loc["TOTAL", "contadas"])
-    extra += macro("AntFalsasHora", ant.loc["TOTAL", "falsas_por_hora"])
+    t_ant = ant.loc["TOTAL"]
+    extra = (macro("AntFalsasTotal", t_ant.falsas) + macro("AntContadasTotal", t_ant.contadas)
+             + macro("AntFalsasHora", t_ant.falsas_por_hora) + macro("AntDet", t_ant.detectadas_pct)
+             + macro("PlusAntFalsas", ant.loc["PLUS_ENERGIA"].falsas) + macro("RppAntFalsas", ant.loc["RPP"].falsas)
+             + macro("CajaAntFalsas", ant.loc["CAJA_AREQUIPA"].falsas)
+             + macro("RealesTotal", act.loc["TOTAL"].reales))
     return (extra + macro("TablaContinua", filas) + macro("TablaContinuaReglas", reglas) + macro("ContDet", t.detectadas_pct)
             + macro("ContContadas", t.contadas) + macro("ContFalsas", t.falsas) + macro("ContFalsasHora", t.falsas_por_hora)
             + macro("TraslapeDet", tr.detectadas_pct) + macro("TraslapeFalsasHora", tr.falsas_por_hora))

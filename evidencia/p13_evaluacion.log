@@ -1,16 +1,27 @@
 horas evaluadas: 24.97
     regla         slogan  reales  detectadas_pct  contadas  falsas falsas_por_hora
-   actual            RPP      65              99       118      36                
+   actual            RPP      65             100        65       0                
    actual       CAJA_ICA      18             100        18       0                
-   actual   PLUS_ENERGIA      16             100        70      44                
-   actual      INCA_KOLA      23             100        24       2                
+   actual   PLUS_ENERGIA      16             100        16       0                
+   actual      INCA_KOLA      23             100        23       0                
    actual        CARITAS      16              94        15       0                
-   actual   MINSA_DENGUE      24             100        28       0                
-   actual  CAJA_AREQUIPA      20              98        45      25                
+   actual   MINSA_DENGUE      24             100        24       0                
+   actual  CAJA_AREQUIPA      20              98        20       0                
    actual        MIBANCO      12             100        12       0                
-   actual         HEYFIT      13              85        20       8                
-   actual INNOVA_SCHOOLS       9             100        20       2                
-   actual          TOTAL     216              98       370     117             4.7
+   actual         HEYFIT      13              88        12       0                
+   actual INNOVA_SCHOOLS       9             100         9       0                
+   actual          TOTAL     216              99       214       0             0.0
+  parcial            RPP      65              99       118      36                
+  parcial       CAJA_ICA      18             100        18       0                
+  parcial   PLUS_ENERGIA      16             100        70      44                
+  parcial      INCA_KOLA      23             100        24       2                
+  parcial        CARITAS      16              94        15       0                
+  parcial   MINSA_DENGUE      24             100        28       0                
+  parcial  CAJA_AREQUIPA      20              98        45      25                
+  parcial        MIBANCO      12             100        12       0                
+  parcial         HEYFIT      13              85        20       8                
+  parcial INNOVA_SCHOOLS       9             100        20       2                
+  parcial          TOTAL     216              98       370     117             4.7
  anterior            RPP      65              99       118      36                
  anterior       CAJA_ICA      18             100        18       0                
  anterior   PLUS_ENERGIA      16             100        70      44                

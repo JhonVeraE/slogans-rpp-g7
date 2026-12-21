@@ -29,12 +29,12 @@ FRASE = {"RPP": ["rpp"], "MINSA_DENGUE": ["tu vida", "dengue"], "INCA_KOLA": ["s
          "CAJA_ICA": ["progreso", "caja ica"], "CARITAS": ["corazon", "caritas"],
          "INNOVA_SCHOOLS": ["vida real", "innova"], "HEYFIT": ["gaseosa", "fit"],
          "MIBANCO": ["credicorp", "credit corp", "respaldo de", "mibanco", "mi banco"]}
-CON_HUELLA = {"MIBANCO", "CARITAS"}   # la web los cuenta solo si el audio coincide con el anuncio real
 UMBRAL_HUELLA = 0.85
-# cada regla: (segundos entre bloques, bloques minimos, probabilidad para aceptar 1 solo bloque, usa huella)
-REGLAS = {"actual": (1.0, 2, 0.95, True), "anterior": (1.0, 2, 0.95, False), "solo2": (1.0, 2, None, False),
-          "traslape2": (0.5, 2, None, False), "traslape3": (0.5, 3, None, False)}
-
+# cada regla: (segundos entre bloques, bloques minimos, probabilidad para aceptar 1 solo bloque,
+#              slogans que ademas se comparan con la huella del anuncio real)
+REGLAS = {"actual": (1.0, 2, 0.95, set(SLOGANS_FINALES)), "parcial": (1.0, 2, 0.95, {"MIBANCO", "CARITAS"}),
+          "anterior": (1.0, 2, 0.95, set()), "solo2": (1.0, 2, None, set()),
+          "traslape2": (0.5, 2, None, set()), "traslape3": (0.5, 3, None, set())}
 
 def probabilidadesHora(ruta):
     m = joblib.load(os.path.join(BASE, "modelo", "modelo_slogans.joblib"))
@@ -93,7 +93,7 @@ def detectar(prob, clases, paso, minimo, solo, fase):
 def plantillas():
     with open(os.path.join(BASE, "slogans.csv"), encoding="utf-8") as f:
         return {s["nombre"]: huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"])))
-                for s in csv.DictReader(f) if s["nombre"] in CON_HUELLA}
+                for s in csv.DictReader(f) if s["nombre"] in SLOGANS_FINALES}
 
 
 def coincideHuella(a, hora, ref):
@@ -110,10 +110,10 @@ def evaluarRegla(nombre, probs, clases, reales, palabras, ref):
     for fase in fases:
         for hora, prob in probs.items():
             apar = detectar(prob, clases, paso, minimo, solo, fase)
-            if conHuella:      # Mibanco y Caritas: basta 1 bloque, pero tiene que coincidir la huella
-                apar = [a for a in apar if a["c"] not in CON_HUELLA]
+            if conHuella:      # en estos slogans basta 1 bloque, pero tiene que coincidir la huella
+                apar = [a for a in apar if a["c"] not in conHuella]
                 apar += [a for a in detectar(prob, clases, paso, 1, None, fase)
-                         if a["c"] in CON_HUELLA and coincideHuella(a, hora, ref)]
+                         if a["c"] in conHuella and coincideHuella(a, hora, ref)]
             for s, lista in reales.items():
                 for h, a, b, _ in lista:
                     if h == hora:

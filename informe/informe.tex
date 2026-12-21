@@ -64,8 +64,8 @@ con todas las etiquetas y \textbf{\KappaSin} sin la opción ``no estoy seguro''.
 \textbf{k = 1 s}, sacamos 70 atributos por bloque (estadísticas, FFT, MFCC y chroma) y entrenamos una red neuronal
 de 3 capas ocultas con k-fold por grupos y SMOTE. El modelo llegó a un F1 macro de \textbf{\FMacro},
 accuracy de \textbf{\Accuracy\%} y AUC de \textbf{\AucMacro}. Finalmente publicamos una página que escucha
-RPP en vivo y cuenta cada slogan en tiempo real: \URLweb. Probada sobre las 25 horas grabadas, detecta el
-\textbf{\ContDet\%} de las apariciones, con \textbf{\ContFalsasHora} detecciones falsas por hora, sobre todo en Plus Energía, RPP y Caja Arequipa; en Mibanco y Cáritas se evitan comparando el audio con el anuncio real.
+RPP en vivo y cuenta cada slogan en tiempo real: \URLweb. La web confirma cada detección comparando el audio con el anuncio real; sobre las
+25 horas grabadas detecta así el \textbf{\ContDet\%} de las apariciones (con la red sola había \AntFalsasHora{} falsas por hora).
 \end{tcolorbox}
 
 \textbf{Palabras clave:} audio, slogans, librosa, FFT, MFCC, etiquetado manual, kappa, red neuronal, tiempo real.
@@ -600,15 +600,14 @@ La regla para contar (\cod{app:registrar}):
 \item un bloque sugiere un slogan si su probabilidad es $\geq 0.8$;
 \item los bloques del mismo slogan separados por 4 s o menos forman \textbf{una sola aparición}, para que un
 anuncio no se cuente dos o tres veces si en medio un bloque salió OTROS;
-\item la aparición se confirma si tiene al menos 2 bloques; en \textbf{Heyfit y Caja Arequipa} (duración mediana menor
-a 1.5 s) basta también \textbf{1 bloque con probabilidad $\geq 0.95$} (\cod{app:confirmada});
-\item \textbf{Mibanco y Cáritas} se cuentan solo si, además, el audio alrededor de la detección \textbf{coincide con la
-huella del anuncio real} (similitud $\geq 0.85$, la misma de la Sección~\ref{sec:cand}; \cod{app:coincideHuella}). Se
-agregó porque eran los que más falsas detecciones daban (Sección~\ref{sec:continua}).
-\item Cada aparición guarda su audio para poder verificarla escuchándolo (\cod{app:guardar}).
+\item la aparición se cuenta solo si el audio alrededor de la detección \textbf{coincide con la huella del anuncio
+real} de ese slogan (similitud $\geq 0.85$, la misma de la Sección~\ref{sec:cand}; \cod{app:coincideHuella}). La red
+\textbf{propone} el slogan y la huella lo \textbf{confirma}: con la red sola había muchas falsas
+(Sección~\ref{sec:continua}). La línea de tiempo muestra la salida de la red sin este filtro;
+\item cada aparición guarda su audio para poder verificarla escuchándolo (\cod{app:guardar}).
 \end{itemize}
 
-\textbf{¿Por qué aceptar 1 bloque en los cortos?} Al escuchar la web vimos que el slogan de Heyfit se reconocía pero no se contaba: dura
+\textbf{Estudio previo del número de bloques (antes de agregar la huella).} Al escuchar la web vimos que el slogan de Heyfit se reconocía pero no se contaba: dura
 1.26 s y casi siempre cae en un solo bloque de 1 s, así que nunca juntaba 2 bloques. Para elegir la regla con datos
 (\cod{p12_regla_conteo:mainProcess}) usamos las probabilidades fuera de fold de la red y simulamos cada regla:
 (1) sobre cada emisión etiquetada de un slogan, para ver qué fracción se cuenta, y (2) sobre los fragmentos que el
@@ -623,7 +622,7 @@ grupo marcó como OTROS, para contar apariciones falsas por hora (Tabla~\ref{tab
 \end{table}
 
 La regla de 2 bloques para todos cuenta solo el 33\% de las emisiones de Heyfit y el 38\% de Mibanco, mientras que
-aceptar cualquier bloque suelto llega a 92\% en promedio pero con 23 falsas por hora. La regla elegida en esta comparación (E) sube el
+aceptar cualquier bloque suelto llega a 92\% en promedio pero con 23 falsas por hora. La regla que se eligió entonces (E) sube el
 promedio de 75\% a 89\% (Heyfit 67\%, Mibanco 85\%, Cáritas 86\%) y las falsas pasan de 4.9 a 8.5 por hora. Estas
 falsas se midieron solo en los fragmentos que escuchó el grupo; la Sección~\ref{sec:continua} repite la prueba
 sobre las 25 horas completas.
@@ -663,14 +662,14 @@ Parte de este audio se usó para entrenar, así que el resultado es más favorab
 \end{tabular}
 \end{table}
 
-\textbf{Análisis.} Con la regla anterior (sin huella) había \AntFalsasTotal{} falsas en \AntContadasTotal{} apariciones
-(\AntFalsasHora{} por hora). En Cáritas y Mibanco el slogan dura cerca de 1 s y tiene muy pocos bloques de entrenamiento
-(32 y 23), así que la red casi siempre lo ve en un solo bloque y aceptar ese bloque dejaba entrar falsas. Cambiar solo el
-número de bloques o el traslape no mejoraba las dos cosas a la vez. Por eso se agregó la comprobación con la huella:
-Cáritas pasó de \CariAntFalsas{} falsas a \CariFalsas{} (detecta \CariDet\%) y Mibanco de \MibAntFalsas{} a \MibFalsas{}
-(detecta \MibDet\%). Dos límites: las apariciones reales también se definen con la huella, así que este resultado es
-favorable a la regla; y si la marca emite otra versión del anuncio, la web no la contará. En Plus Energía, RPP y Caja
-Arequipa siguen las falsas, y ese conteo debe tomarse como \textbf{aproximado}.
+\textbf{Análisis.} Con la red sola había \AntFalsasTotal{} falsas en \AntContadasTotal{} apariciones (\AntFalsasHora{} por
+hora), sobre todo en Plus Energía (\PlusAntFalsas), RPP (\RppAntFalsas) y Caja Arequipa (\CajaAntFalsas). Cambiar solo el
+número de bloques o el traslape no mejoraba a la vez la detección y las falsas. Al exigir que el audio coincida con la
+huella del anuncio, la web cuenta \ContContadas{} apariciones para \RealesTotal{} reales, con \ContFalsas{} falsas y
+\ContDet\% de detección. Tres límites: (1) las apariciones reales también se definen con la huella, así que estas cifras
+son favorables a la regla y en radio nueva pueden ser peores; (2) si la marca dice el slogan de otra forma o emite otra
+versión del anuncio, no se cuenta; (3) el conteo depende de tener una referencia de cada anuncio, y la red por sí sola
+sigue teniendo las falsas de la fila ``Sin huella''.
 
 % ---------------------------------------------------------------- 5
 \newpage
@@ -689,8 +688,8 @@ Arequipa siguen las falsas, y ese conteo debe tomarse como \textbf{aproximado}.
 9. EDA y preparación & 0 nulos, 36 filas extremas quitadas, mejor atributo solo F1 = 0.126 & Sec.~\ref{sec:eda}, \ref{sec:prep}\\\hline
 10. PCA & 39.2\% de varianza en 3D; distancias de 1.50 a 7.09 entre centroides & Tabla~\ref{tab:centroides}\\\hline
 11. Modelo & MLP 128-\NeuronasElegidas-64; F1 macro \FMacro, accuracy \Accuracy\%, AUC \AucMacro & Sec.~\ref{sec:modelo}, \ref{sec:verif}\\\hline
-12. Web & corre en el navegador y clasifica 1 s de audio en 20--60 ms; regla de cortos: 89\% de las emisiones con 8.5 falsas/h en los fragmentos (sin huella) & Sec.~\ref{sec:web}\\\hline
-13. Operación continua & detecta el \ContDet\% de las apariciones; \ContFalsas{} de \ContContadas{} son falsas (\ContFalsasHora/h) & Sec.~\ref{sec:continua}, Tabla~\ref{tab:continua}\\\hline
+12. Web & corre en el navegador y clasifica 1 s de audio en 20--60 ms; estudio de bloques: 89\% de las emisiones con 8.5 falsas/h en los fragmentos (sin huella) & Sec.~\ref{sec:web}\\\hline
+13. Operación continua & red + huella detecta el \ContDet\% de las apariciones; \ContFalsas{} de \ContContadas{} son falsas (red sola: \AntFalsasTotal{} de \AntContadasTotal) & Sec.~\ref{sec:continua}, Tabla~\ref{tab:continua}\\\hline
 \end{tabular}
 \end{table}
 
@@ -731,11 +730,10 @@ disponible), así que el sistema sigue a la radio sin atrasarse. La regla de con
 2 bloques a todos los slogans dejaba sin contar 2 de cada 3 emisiones de Heyfit; aceptar 1 bloque muy seguro solo en
 los slogans cortos sube las emisiones contadas de 75\% a 89\%, con 8.5 apariciones falsas por hora en los fragmentos escuchados (antes de agregar la huella).
 \emph{(Sec.~\ref{sec:web}, Tabla~\ref{tab:reglas})}
-\item \textbf{Operación continua:} en las 25 horas grabadas la web detecta el \textbf{\ContDet\%} de las apariciones
-encontradas por huella; \ContFalsas{} de sus \ContContadas{} apariciones son falsas (\ContFalsasHora{} por hora). Comparar
-el audio con el anuncio real bajó las falsas de Cáritas de \CariAntFalsas{} a \CariFalsas{} y las de Mibanco de
-\MibAntFalsas{} a \MibFalsas{}; el F1 por bloque no basta para saber qué tan confiable es el conteo.
-\emph{(Sec.~\ref{sec:continua}, Tablas~\ref{tab:continua} y \ref{tab:continuareglas})}
+\item \textbf{Operación continua:} en las 25 horas grabadas la red sola daba \AntFalsasTotal{} falsas en
+\AntContadasTotal{} apariciones (\AntFalsasHora{} por hora). Confirmando con la huella del anuncio quedan \ContFalsas{}
+falsas en \ContContadas{} y se detecta el \textbf{\ContDet\%} de las apariciones; el F1 por bloque no basta para saber
+qué tan confiable es el conteo. \emph{(Sec.~\ref{sec:continua}, Tablas~\ref{tab:continua} y \ref{tab:continuareglas})}
 \end{enumerate}
 
 % ---------------------------------------------------------------- 7
@@ -748,14 +746,12 @@ noticias. Por eso entrenamos con todos los bloques OTROS (4\,374) y la red ahora
 con umbral 0.8 en el k-fold; aun así, las horas de entretenimiento siguen con pocos ejemplos.
 \emph{Viabilidad}: la página de etiquetado ya existe; cargar 100 fragmentos más de esas horas toma unos 20 minutos
 por persona (la mediana de escucha de un fragmento OTROS fue de 13 s).
-\item \textbf{Extender la huella de audio a los demás slogans.} Ya se usa en Mibanco y Cáritas; falta en Plus Energía, RPP y Caja Arequipa, que aún tienen falsas
-(Tabla~\ref{tab:continua}). \emph{Viabilidad}: el código ya está en la web y cada comprobación toma menos de 0.1 s; hay
-que guardar la plantilla de cada slogan (y de sus otras versiones) y medir que no se pierdan anuncios reales.
-\item \textbf{Ventanas con traslape, junto con un mejor modelo.} Con un salto de 0.5 s y 2 ventanas la web detectaría
-el \TraslapeDet\% de las apariciones, pero las falsas suben a \TraslapeFalsasHora{} por hora
-(Tabla~\ref{tab:continuareglas}). Por eso conviene solo después de reentrenar con bloques cortados en distintos puntos y
-con las falsas detecciones como ejemplos de OTROS. \emph{Viabilidad}: las falsas ya están listadas en
-\texttt{resultados/p13\_falsas.csv} y el cálculo (40--120 ms por segundo) sigue en tiempo real.
+\item \textbf{Guardar varias versiones de cada anuncio.} La web compara con una sola grabación, así que no cuenta las
+variantes del slogan. \emph{Viabilidad}: en las transcripciones se ven momentos con la frase pero sin coincidencia de
+huella; basta escucharlos, guardar la plantilla de cada versión y comparar con todas (menos de 0.1 s cada una).
+\item \textbf{Reentrenar la red para que dependa menos de la huella.} \emph{Viabilidad}: las falsas de la red sola se pueden
+listar con el programa del paso 13 y usar como ejemplos de OTROS, junto con bloques cortados en distintos puntos; el
+entrenamiento toma minutos.
 \item \textbf{Un modelo que vea el espectrograma completo.} Una red convolucional sobre el espectrograma mel podría
 aprender el ``dibujo'' del slogan que se ve en las Figuras de muestras. \emph{Viabilidad}: ya tenemos los 5\,160 bloques
 etiquetados; se entrena en la misma GPU que usamos para Whisper.
