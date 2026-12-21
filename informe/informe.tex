@@ -64,7 +64,8 @@ con todas las etiquetas y \textbf{\KappaSin} sin la opción ``no estoy seguro''.
 \textbf{k = 1 s}, sacamos 70 atributos por bloque (estadísticas, FFT, MFCC y chroma) y entrenamos una red neuronal
 de 3 capas ocultas con k-fold por grupos y SMOTE. El modelo llegó a un F1 macro de \textbf{\FMacro},
 accuracy de \textbf{\Accuracy\%} y AUC de \textbf{\AucMacro}. Finalmente publicamos una página que escucha
-RPP en vivo y cuenta cada slogan en tiempo real: \URLweb.
+RPP en vivo y cuenta cada slogan en tiempo real: \URLweb. Probada sobre las 25 horas grabadas, detecta el
+\textbf{\ContDet\%} de las apariciones, con \textbf{\ContFalsasHora} detecciones falsas por hora, sobre todo en Cáritas, Plus Energía y Caja Arequipa.
 \end{tcolorbox}
 
 \textbf{Palabras clave:} audio, slogans, librosa, FFT, MFCC, etiquetado manual, kappa, red neuronal, tiempo real.
@@ -505,7 +506,8 @@ hay mucho solapamiento: la separación completa necesita las otras dimensiones, 
 \end{table}
 
 \textbf{Dónde hay cercanía.} Caja Ica--Mibanco (1.50), Mibanco--Plus Energía (1.51) y Caja Arequipa--Heyfit (1.52):
-los tres primeros son anuncios de entidades financieras con locutor y fondo musical parecido. También OTROS--RPP (1.73):
+son anuncios de rubros distintos (financieras, energía y bebidas), así que en 3D la cercanía
+no se explica por el rubro del anunciante. También OTROS--RPP (1.73):
 el slogan de RPP lo dicen voces de la misma radio, con el mismo sonido que las noticias.
 \textbf{Dónde hay separación.} Caja Arequipa--Inca Kola (7.09), Inca Kola--MINSA (6.94) e Innova--MINSA (6.40):
 Inca Kola es un jingle cantado con muchos graves y MINSA un locutor serio sin música, así que es difícil confundirlos.
@@ -620,7 +622,8 @@ grupo marcó como OTROS, para contar apariciones falsas por hora (Tabla~\ref{tab
 La regla de 2 bloques para todos cuenta solo el 33\% de las emisiones de Heyfit y el 38\% de Mibanco, mientras que
 aceptar cualquier bloque suelto llega a 92\% en promedio pero con 23 falsas por hora. La regla elegida (E) sube el
 promedio de 75\% a 89\% (Heyfit 67\%, Mibanco 85\%, Cáritas 86\%) y las falsas pasan de 4.9 a 8.5 por hora. Estas
-falsas se midieron en fragmentos escuchados por estar cerca de anuncios, que son más difíciles que la radio normal.
+falsas se midieron solo en los fragmentos que escuchó el grupo; la Sección~\ref{sec:continua} repite la prueba
+sobre las 25 horas completas.
 
 La página (Figura~\ref{fig:web}) permite escuchar la radio en vivo y muestra: el espectro del audio, la clase del
 último segundo con las 5 probabilidades más altas, la línea de tiempo con el color de la clase de cada segundo,
@@ -632,6 +635,38 @@ Dirección: \URLweb.
 \includegraphics[width=.92\linewidth]{../evidencia/capturas_web/web_tiempo_real.png}
 \caption{Página web en tiempo real publicada, el 19/12/2026 a las 17:15 (hora de Lima, con la primera versión de la regla: 2 bloques para todos), tras 10 minutos escuchando RPP: 641 bloques analizados, 32 ms por bloque y una aparición confirmada de RPP (3 bloques, probabilidad media 0.999) con su audio. Los bloques sueltos de otros slogans en la línea de tiempo no se contaron porque no tenían un segundo bloque cerca.}\label{fig:web}
 \end{figure}
+
+\subsection{Prueba en operación continua sobre las 25 horas}\label{sec:continua}
+La Tabla~\ref{tab:reglas} usa solo los fragmentos que escuchó el grupo. Para ver cómo se comporta la web con radio
+corrida, el programa del paso 13 (\cod{p13_evaluacion_continua:mainProcess}) pasa el modelo final por las
+25 horas grabadas con la misma regla de conteo. Las apariciones reales se buscan con la huella de audio
+(similitud $\geq 0.85$). Una detección se cuenta como \textbf{falsa} si no coincide con la huella y además la frase del
+slogan no aparece en la transcripción de Whisper en ese momento (criterio automático, no escuchado por personas).
+Parte de este audio se usó para entrenar, así que el resultado es más favorable que con audio nuevo.
+
+\begin{table}[H]\centering\small
+\caption{Regla actual de la web sobre las 25 horas (\texttt{resultados/p13\_evaluacion.csv}).}\label{tab:continua}
+\begin{tabular}{|l|r|r|r|r|}\hline
+\textbf{Slogan} & \textbf{Reales (huella)} & \textbf{Detectadas} & \textbf{Contadas} & \textbf{Falsas}\\\hline
+\TablaContinua
+\end{tabular}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Otras reglas de conteo sobre las mismas 25 horas.}\label{tab:continuareglas}
+\begin{tabular}{|l|r|r|r|r|}\hline
+\textbf{Regla} & \textbf{Detectadas} & \textbf{Cáritas} & \textbf{Mibanco} & \textbf{Falsas/h}\\\hline
+\TablaContinuaReglas
+\end{tabular}
+\end{table}
+
+\textbf{Análisis.} En proporción, las falsas pesan más en Cáritas, Plus Energía, Caja Arequipa y Mibanco. En Cáritas y Mibanco el slogan
+dura cerca de 1 s y tiene muy pocos bloques de entrenamiento (32 y 23), por lo que casi siempre la red lo ve en un solo
+bloque; aceptar ese bloque suelto recupera las apariciones reales pero deja entrar las falsas. Exigir 2 bloques reduce
+las falsas, pero se pierde buena parte de los slogans cortos. Ninguna de las reglas probadas mejora las dos cosas a la
+vez, así que el conteo de la web en los slogans cortos debe tomarse como \textbf{aproximado} y verificarse con el audio
+que guarda cada aparición. La mejora necesaria está en el modelo o en una segunda comprobación
+(Recomendación 2).
 
 % ---------------------------------------------------------------- 5
 \newpage
@@ -651,6 +686,7 @@ Dirección: \URLweb.
 10. PCA & 39.2\% de varianza en 3D; distancias de 1.50 a 7.09 entre centroides & Tabla~\ref{tab:centroides}\\\hline
 11. Modelo & MLP 128-\NeuronasElegidas-64; F1 macro \FMacro, accuracy \Accuracy\%, AUC \AucMacro & Sec.~\ref{sec:modelo}, \ref{sec:verif}\\\hline
 12. Web & corre en el navegador y clasifica 1 s de audio en 20--60 ms; cuenta el 89\% de las emisiones con 8.5 falsas/h & Sec.~\ref{sec:web}\\\hline
+13. Operación continua & detecta el \ContDet\% de las apariciones; \ContFalsas{} de \ContContadas{} son falsas (\ContFalsasHora/h) & Sec.~\ref{sec:continua}, Tabla~\ref{tab:continua}\\\hline
 \end{tabular}
 \end{table}
 
@@ -669,12 +705,20 @@ por el uso de ``No estoy seguro'' en radio normal; aprendimos que esa opción de
 \emph{(Sec.~\ref{sec:etq}, Tabla~\ref{tab:kappa})}
 \item \textbf{Elección de k:} k = 1 s es el tamaño que conserva los slogans cortos: la mediana de duración marcada va
 de 1.07 s a 3.75 s; con $k \geq 3$ s el bloque mezcla el slogan con el anuncio siguiente. \emph{(Sec.~\ref{sec:k}, Tabla~\ref{tab:k})}
+\item \textbf{Clases:} de 14 anuncios encontrados nos quedamos con 10 slogans, que tienen entre \textbf{13 y 87}
+apariciones confirmadas; los 4 restantes tenían 12 o menos y pasaron a OTROS. \emph{(Sec.~\ref{sec:clases},
+Tabla~\ref{tab:clases})}
+\item \textbf{EDA:} es un problema de 11 clases muy desbalanceado: OTROS es el \textbf{84.8\%} de los bloques (4\,374 de
+5\,160), 190 veces más que Mibanco (23). \emph{(Sec.~\ref{sec:eda}, Tabla~\ref{tab:conteo})}
+\item \textbf{Preparación de datos:} no hubo valores nulos y los extremos afectaron solo a \textbf{36 de 5\,160 filas
+(0.7\%)}. \emph{(Sec.~\ref{sec:prep})}
 \item \textbf{Atributos:} ningún atributo sirve solo (el mejor llega a F1 = 0.126), pero juntos sí: la red llega a
 F1 = \FMacro, es decir, \textbf{la combinación multiplica por más de 5} el poder del mejor atributo individual.
 \emph{(Sec.~\ref{sec:prep}, Tabla~\ref{tab:individual})}
-\item \textbf{Visualización:} los slogans financieros (Caja Ica, Mibanco, Plus, Caja Arequipa) están a menos de 1.6
-unidades entre sí en el PCA, mientras que Inca Kola y MINSA están a 6.94; los errores del modelo siguen ese mismo patrón.
-\emph{(Sec.~\ref{sec:pca}, Tabla~\ref{tab:centroides})}
+\item \textbf{Visualización:} en el PCA los pares más cercanos son Caja Ica--Mibanco (1.50), Mibanco--Plus Energía (1.51)
+y Caja Arequipa--Heyfit (1.52), y el más lejano Caja Arequipa--Inca Kola (7.09). En el modelo con los 70 atributos casi
+no hay confusión entre slogans: los errores son sobre todo con OTROS. \emph{(Sec.~\ref{sec:pca} y \ref{sec:verif},
+Tablas~\ref{tab:centroides} y \ref{tab:confusion})}
 \item \textbf{Modelo:} el k-fold por grupos con SMOTE dio F1 macro \FMacro{} y AUC \AucMacro; más neuronas en la capa
 del medio no mejoraron de forma clara (todas las configuraciones dentro de una desviación), así que basta una red
 pequeña. \emph{(Sec.~\ref{sec:modelo}, Tabla~\ref{tab:barrido})}
@@ -683,6 +727,10 @@ disponible), así que el sistema sigue a la radio sin atrasarse. La regla de con
 2 bloques a todos los slogans dejaba sin contar 2 de cada 3 emisiones de Heyfit; aceptar 1 bloque muy seguro solo en
 los slogans cortos sube las emisiones contadas de 75\% a 89\%, con 8.5 apariciones falsas por hora.
 \emph{(Sec.~\ref{sec:web}, Tabla~\ref{tab:reglas})}
+\item \textbf{Operación continua:} en las 25 horas grabadas la web detecta el \textbf{\ContDet\%} de las apariciones
+encontradas por huella, pero \ContFalsas{} de sus \ContContadas{} apariciones son falsas (\ContFalsasHora{} por hora). El
+F1 por bloque no basta para saber qué tan confiable es el conteo. \emph{(Sec.~\ref{sec:continua},
+Tabla~\ref{tab:continua})}
 \end{enumerate}
 
 % ---------------------------------------------------------------- 7
@@ -696,11 +744,14 @@ con umbral 0.8 en el k-fold; aun así, las horas de entretenimiento siguen con p
 \emph{Viabilidad}: la página de etiquetado ya existe; cargar 100 fragmentos más de esas horas toma unos 20 minutos
 por persona (la mediana de escucha de un fragmento OTROS fue de 13 s).
 \item \textbf{Usar la huella de audio junto con la red.} La huella encontró las apariciones con similitud $\geq 0.85$
-casi sin errores. \emph{Viabilidad}: en la web se puede calcular la similitud del bloque con la referencia del slogan
+casi sin errores. Ayudaría a filtrar las falsas detecciones medidas en la Sección~\ref{sec:continua}.
+\emph{Viabilidad}: en la web se puede calcular la similitud del bloque con la referencia del slogan
 que propone la red y confirmar solo si ambas coinciden; la huella de un bloque de 1 s se calcula en milisegundos.
-\item \textbf{Ventanas con traslape.} Hoy los bloques no se traslapan; con un salto de 0.5 s cada slogan corto tendría
-el doble de bloques y la regla de ``2 bloques seguidos'' sería más fácil de cumplir. \emph{Viabilidad}: duplica el
-cálculo (de 20--60 ms a 40--120 ms por segundo), que sigue dentro del tiempo real.
+\item \textbf{Ventanas con traslape, junto con un mejor modelo.} Con un salto de 0.5 s y 2 ventanas la web detectaría
+el \TraslapeDet\% de las apariciones, pero las falsas suben a \TraslapeFalsasHora{} por hora
+(Tabla~\ref{tab:continuareglas}). Por eso conviene solo después de reentrenar con bloques cortados en distintos puntos y
+con las falsas detecciones como ejemplos de OTROS. \emph{Viabilidad}: las falsas ya están listadas en
+\texttt{resultados/p13\_falsas.csv} y el cálculo (40--120 ms por segundo) sigue en tiempo real.
 \item \textbf{Un modelo que vea el espectrograma completo.} Una red convolucional sobre el espectrograma mel podría
 aprender el ``dibujo'' del slogan que se ve en las Figuras de muestras. \emph{Viabilidad}: ya tenemos los 5\,160 bloques
 etiquetados; se entrena en la misma GPU que usamos para Whisper.

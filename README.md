@@ -26,6 +26,7 @@ Cordova Holguin Abed Leonel · Farfan Padilla Bryan Percy · Vera Estela Jhon An
 | 10. Red neuronal (k-fold, SMOTE, barrido de neuronas) y evaluación | `p9_modelo.py` | `modelo/`, `resultados/p9_*.csv`, `figuras/p9_*.png`, `evidencia/p9_modelo.log` |
 | 11. Web en tiempo real y regla de conteo | `web_navegador/` (navegador), `p10b_exportar_web.py`, `p12_regla_conteo.py`, `p10_web.py` (versión local en Python) | `evidencia/capturas_web/`, `resultados/p12_*.csv`, `evidencia/p12_regla_conteo.log` |
 | 12. Cuadros y figuras del informe | `p11_figuras_informe.py`, `informe/` | `resultados/p11_*.csv`, `figuras/p11_*.png` |
+| 13. Prueba en operación continua sobre las 25 horas | `p13_evaluacion_continua.py` | `resultados/p13_*.csv`, `evidencia/p13_evaluacion.log` |
 
 El programa principal es `main.py` (`mainProcess`), que llama a cada paso en orden.
 

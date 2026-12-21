@@ -42,6 +42,8 @@ def pasoModelo():
     p8_eda_pca.mainProcess(["p8", str(K)])       # 10. EDA, preparacion de datos y PCA 3D
     p9_modelo.mainProcess(["p9", str(K)])        # 11. k-fold + SMOTE + MLP + evaluacion
     p11_figuras_informe.mainProcess()            # 12. cuadros y figuras de evidencia
+    import p13_evaluacion_continua
+    p13_evaluacion_continua.mainProcess()        # prueba del modelo sobre las 25 horas
 
 
 def pasoWeb():

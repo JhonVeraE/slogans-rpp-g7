@@ -80,7 +80,9 @@ def cuadroMuestras(em, segs):
     filas = []
     cache_palabras = {}
     for s in SLOGANS_FINALES:
-        lista = em[s][:10]
+        # solo emisiones que tienen al menos un bloque de 1 s renombrado con el slogan
+        con_archivo = set(segs[segs.etiqueta == s].fragmento)
+        lista = [(fid, x) for fid, x in em[s] if fid in con_archivo][:10]
         fig, ejes = plt.subplots(2, 5, figsize=(15, 6.4))
         for j, (fid, x) in enumerate(lista):
             a, b = x["zona"]

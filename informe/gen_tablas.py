@@ -45,7 +45,7 @@ def tablaMuestras():
         s += f"\\multicolumn{{3}}{{|l|}}{{\\textbf{{{e(slogan)}}} (espectrogramas en la Figura~\\ref{{fig:muestras_{slogan}}})}}\\\\\\hline\n"
         for _, r in d.iterrows():
             arch = e(r.archivo.replace(".wav", ""))
-            s += f"M{r.muestra} & \\texttt{{\\scriptsize {arch}}} & {e(r.texto)[:90]}\\\\\\hline\n"
+            s += f"M{r.muestra} & \\texttt{{\\scriptsize {arch}}} & {(e(r.texto)[:90] or "(Whisper no transcribió este tramo)")}\\\\\\hline\n"
     return s
 
 
@@ -171,6 +171,27 @@ def tablaReglas():
     return "\n".join(filas)
 
 
+def tablaContinua():
+    r = pd.read_csv(os.path.join(RES, "p13_evaluacion.csv"))
+    a = r[r.regla == "actual"]
+    filas = ""
+    for _, f in a.iterrows():
+        nom = "\\textbf{Total}" if f.slogan == "TOTAL" else e(f.slogan)
+        filas += f"{nom} & {f.reales} & {f.detectadas_pct}\\% & {f.contadas} & {f.falsas}\\\\\\hline\n"
+    nombres = {"actual": "Actual: 2 bloques, o 1 muy seguro en cortos", "solo2": "Siempre 2 bloques",
+               "traslape2": "Salto 0.5 s, 2 ventanas", "traslape3": "Salto 0.5 s, 3 ventanas"}
+    reglas = ""
+    for k, nom in nombres.items():
+        d = r[r.regla == k].set_index("slogan")
+        reglas += (f"{nom} & {d.loc['TOTAL'].detectadas_pct}\\% & {d.loc['CARITAS'].detectadas_pct}\\% & "
+                   f"{d.loc['MIBANCO'].detectadas_pct}\\% & {d.loc['TOTAL'].falsas_por_hora}\\\\\\hline\n")
+    t = a[a.slogan == "TOTAL"].iloc[0]
+    tr = r[(r.regla == "traslape2") & (r.slogan == "TOTAL")].iloc[0]
+    return (macro("TablaContinua", filas) + macro("TablaContinuaReglas", reglas) + macro("ContDet", t.detectadas_pct)
+            + macro("ContContadas", t.contadas) + macro("ContFalsas", t.falsas) + macro("ContFalsasHora", t.falsas_por_hora)
+            + macro("TraslapeDet", tr.detectadas_pct) + macro("TraslapeFalsasHora", tr.falsas_por_hora))
+
+
 def mainProcess():
     out = "% generado por gen_tablas.py\n"
     out += macro("TablaSlogans", tablaSlogans())
@@ -186,6 +207,7 @@ def mainProcess():
     out += macro("TablaConfusion", tablaConfusion())
     out += macro("TablaReglas", tablaReglas())
     out += macrosModelo()
+    out += tablaContinua()
     with open(os.path.join(BASE, "informe", "tablas.tex"), "w", encoding="utf-8") as f:
         f.write(out)
     print("tablas.tex listo")
