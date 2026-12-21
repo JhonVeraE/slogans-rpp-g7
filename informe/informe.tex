@@ -1,9 +1,8 @@
-\documentclass[10pt,a4paper]{article}
+\documentclass[10pt,journal,onecolumn,a4paper]{IEEEtran}
 \usepackage{fontspec}
 \setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
 \newfontfamily\codigo{cour.ttf}[Path=./fuentes/,BoldFont=courbd.ttf,ItalicFont=couri.ttf]
 \usepackage[spanish,es-noshorthands,es-tabla]{babel}
-\usepackage[margin=2cm,top=2cm,bottom=2cm]{geometry}
 \usepackage{graphicx,float,array,longtable,multirow,booktabs,xcolor,colortbl,caption,subcaption}
 \usepackage{amsmath,amssymb}
 \usepackage{fancyvrb}
@@ -13,13 +12,15 @@
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric}
 \usepackage{pdfpages}
 \usepackage[hidelinks]{hyperref}
+\let\labelindent\relax
 \usepackage{enumitem}
 \setlist{nosep,leftmargin=*}
 \definecolor{verde}{RGB}{15,110,90}
 \definecolor{verdeclaro}{RGB}{206,236,224}
 \definecolor{rojo}{RGB}{248,205,200}
-\captionsetup{font=small,labelfont=bf}
-\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\captionsetup{font=footnotesize,labelsep=period}
+\setlength{\parskip}{3pt}
+\addto\captionsspanish{\renewcommand{\abstractname}{Resumen}\renewcommand{\IEEEkeywordsname}{Palabras clave}}
 \fvset{fontfamily=courier,tabsize=4}
 \RecustomVerbatimEnvironment{Verbatim}{Verbatim}{formatcom=\codigo,tabsize=4,breaklines=true,breakanywhere=true}
 
@@ -41,20 +42,14 @@
 \includepdf[pages=-]{enunciado_examen.pdf}
 
 % ---------------------------------------------------------------- titulo
-\begin{center}
-{\LARGE\bfseries Identificación automática de slogans de marcas\\[2pt] en la transmisión en vivo de radio RPP}\\[10pt]
-{\large Analítica de Datos -- Examen Final 2026-II (Grupo 7)}\\[8pt]
-Bonifacio Cutipa, Jhosep Angel \quad
-Ccohuanqui Chancoaña, Gian Cristofer \quad
-Cordova Holguin, Abed Leonel \\
-Farfan Padilla, Bryan Percy \quad
-Vera Estela, Jhon Antony\\[4pt]
-Facultad de Ingeniería Industrial y de Sistemas -- Universidad Nacional de Ingeniería\\[2pt]
-21 de diciembre de 2026
-\end{center}
+\title{Identificación automática de slogans de marcas\\ en la transmisión en vivo de radio RPP}
+\author{Jhosep~Angel~Bonifacio~Cutipa, Gian~Cristofer~Ccohuanqui~Chancoaña, Abed~Leonel~Cordova~Holguin,\\
+Bryan~Percy~Farfan~Padilla y Jhon~Antony~Vera~Estela\\[4pt]
+\normalsize Facultad de Ingeniería Industrial y de Sistemas, Universidad Nacional de Ingeniería, Lima, Perú\\
+\normalsize Analítica de Datos -- Examen Final 2026-II (Grupo 7), 21 de diciembre de 2026}
+\maketitle
 
-\vspace{6pt}
-\begin{tcolorbox}[colback=verdeclaro!40,colframe=verde,boxrule=0.5pt,title=Resumen]
+\begin{abstract}
 Construimos un procedimiento completo para reconocer slogans de marcas en el streaming de RPP.
 Grabamos \textbf{24.97 horas} de audio en dos días (1.47 GB, 0 reconexiones), lo pasamos a WAV de 16 kHz y lo
 transcribimos con Whisper. Con las frases que más se repiten y una huella de audio encontramos los anuncios
@@ -66,9 +61,11 @@ de 3 capas ocultas con k-fold por grupos y SMOTE. El modelo llegó a un F1 macro
 accuracy de \textbf{\Accuracy\%} y AUC de \textbf{\AucMacro}. Finalmente publicamos una página que escucha
 RPP en vivo y cuenta cada slogan en tiempo real: \URLweb. La web confirma cada detección comparando el audio con el anuncio real; sobre las
 25 horas grabadas reduce las falsas de \AntFalsasHora{} por hora (red sola) a \ContFalsas{} en total, pero no cuenta las versiones del slogan que no tiene como referencia (RPP: detecta el \RppVarias\% de las veces que se dice la frase).
-\end{tcolorbox}
+\end{abstract}
 
-\textbf{Palabras clave:} audio, slogans, librosa, FFT, MFCC, etiquetado manual, kappa, red neuronal, tiempo real.
+\begin{IEEEkeywords}
+audio, slogans, librosa, FFT, MFCC, etiquetado manual, kappa, red neuronal, tiempo real.
+\end{IEEEkeywords}
 
 % ---------------------------------------------------------------- 1
 \newpage
@@ -579,8 +576,7 @@ todos los slogans. Accuracy (\Accuracy\%) es más alto que F1 macro (\FMacro) po
 
 \textbf{Falsas alarmas.} Para la web lo que más importa es no ``inventar'' slogans en la radio normal. Medimos
 qué fracción de bloques OTROS tiene algún slogan con probabilidad mayor o igual a un umbral: \FaCinco\% con 0.5,
-\FaOcho\% con 0.8, \FaNueve\% con 0.9 y \FaNoventaCinco\% con 0.95. Por eso la web usa umbral 0.8 y además
-pide 2 bloques seguidos, salvo en los slogans cortos (Sección~\ref{sec:web}).
+\FaOcho\% con 0.8, \FaNueve\% con 0.9 y \FaNoventaCinco\% con 0.95. Por eso la web usa umbral 0.8 y además confirma cada detección con la huella del anuncio (Sección~\ref{sec:web}).
 
 \subsection{Visualización de resultados: página web en tiempo real}\label{sec:web}
 La web corre \textbf{en el navegador} de quien la abre, sin servidor propio: es una página estática publicada
@@ -679,6 +675,26 @@ que suenan como la grabación de referencia; muchas de las demás la red ni siqu
 falsas de la Tabla~\ref{tab:continua} son todas de RPP: coinciden con alguna de las grabaciones nuevas, pero no con la
 original ni con la transcripción, y no se verificaron escuchándolas.
 
+\subsection{Seguimiento del modelo}\label{sec:seguimiento}
+Después de publicar la web revisamos cómo respondía el modelo con audio continuo y en vivo. No se reentrenó la red:
+los cambios fueron en la forma de contar sus salidas, y se midieron sobre las 25 horas
+(Tabla~\ref{tab:seguimiento}).
+
+\begin{table}[H]\centering\footnotesize
+\caption{Seguimiento del modelo: qué se observó, qué se cambió y qué se midió.}\label{tab:seguimiento}
+\begin{tabular}{|p{.29\linewidth}|p{.29\linewidth}|p{.32\linewidth}|}\hline
+\textbf{Observación} & \textbf{Acción} & \textbf{Resultado medido}\\\hline
+Heyfit se reconocía pero no se contaba (dura poco más de 1 s) & En slogans cortos, aceptar 1 bloque con
+probabilidad $\geq 0.95$ (regla que luego reemplazó la huella) & Estudio de reglas, Sec.~\ref{sec:web}\\\hline
+Muchas falsas en 25 horas, sobre todo Cáritas y Mibanco al probar la web & Confirmar cada detección con la huella del
+anuncio & Falsas: de \AntFalsasTotal{} a \ContFalsas{}\\\hline
+En vivo no se contaban algunas emisiones de RPP & Comparar RPP con \RppGrab{} grabaciones & Detección según la
+transcripción: de \RppUna\% a \RppVarias\%\\\hline
+\end{tabular}
+\end{table}
+
+Queda pendiente reentrenar la red con las falsas detecciones como ejemplos de OTROS (Sección de recomendaciones).
+
 % ---------------------------------------------------------------- 5
 \newpage
 \section{Resultados}
@@ -767,14 +783,13 @@ etiquetados; se entrena en la misma GPU que usamos para Whisper.
 % ---------------------------------------------------------------- 8
 \newpage
 \begin{thebibliography}{9}
-\bibitem{librosa} McFee, B., Raffel, C., Liang, D., Ellis, D., McVicar, M., Battenberg, E. y Nieto, O. (2015).
-\emph{librosa: Audio and Music Signal Analysis in Python}. Proceedings of the 14th Python in Science Conference. \url{https://librosa.org/doc/latest/}
-\bibitem{sklearn} Pedregosa, F. et al. (2011). \emph{Scikit-learn: Machine Learning in Python}. Journal of Machine Learning Research, 12, 2825--2830.
-\bibitem{whisper} Radford, A., Kim, J. W., Xu, T., Brockman, G., McLeavey, C. y Sutskever, I. (2023). \emph{Robust Speech Recognition via Large-Scale Weak Supervision}. ICML.
-\bibitem{shazam} Wang, A. (2003). \emph{An Industrial-Strength Audio Search Algorithm}. ISMIR.
-\bibitem{cohen} Cohen, J. (1960). \emph{A Coefficient of Agreement for Nominal Scales}. Educational and Psychological Measurement, 20(1), 37--46.
-\bibitem{landis} Landis, J. R. y Koch, G. G. (1977). \emph{The Measurement of Observer Agreement for Categorical Data}. Biometrics, 33(1), 159--174.
-\bibitem{smote} Chawla, N. V., Bowyer, K. W., Hall, L. O. y Kegelmeyer, W. P. (2002). \emph{SMOTE: Synthetic Minority Over-sampling Technique}. Journal of Artificial Intelligence Research, 16, 321--357.
+\bibitem{librosa} B. McFee, C. Raffel, D. Liang, D. P. W. Ellis, M. McVicar, E. Battenberg y O. Nieto, ``librosa: Audio and music signal analysis in Python,'' in \emph{Proc. 14th Python in Science Conf.}, 2015. [En línea]. Disponible: \url{https://librosa.org/doc/latest/}
+\bibitem{sklearn} F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, 2011.
+\bibitem{whisper} A. Radford, J. W. Kim, T. Xu, G. Brockman, C. McLeavey e I. Sutskever, ``Robust speech recognition via large-scale weak supervision,'' in \emph{Proc. Int. Conf. Mach. Learn. (ICML)}, 2023.
+\bibitem{shazam} A. Wang, ``An industrial-strength audio search algorithm,'' in \emph{Proc. Int. Conf. Music Inf. Retrieval (ISMIR)}, 2003.
+\bibitem{cohen} J. Cohen, ``A coefficient of agreement for nominal scales,'' \emph{Educ. Psychol. Meas.}, vol. 20, no. 1, pp. 37--46, 1960.
+\bibitem{landis} J. R. Landis y G. G. Koch, ``The measurement of observer agreement for categorical data,'' \emph{Biometrics}, vol. 33, no. 1, pp. 159--174, 1977.
+\bibitem{smote} N. V. Chawla, K. W. Bowyer, L. O. Hall y W. P. Kegelmeyer, ``SMOTE: Synthetic minority over-sampling technique,'' \emph{J. Artif. Intell. Res.}, vol. 16, pp. 321--357, 2002.
 \end{thebibliography}
 
 \textbf{Enlaces del trabajo}
