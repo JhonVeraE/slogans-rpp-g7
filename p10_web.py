@@ -12,7 +12,6 @@
 # Ejecutar:  python p10_web.py      y abrir http://localhost:8000
 
 import collections
-import csv
 import datetime
 import io
 import os
@@ -27,7 +26,7 @@ import numpy as np
 import soundfile as sf
 from flask import Flask, Response, jsonify, render_template_string, send_from_directory
 
-from comun import BASE, SR, huella, leerAudio
+from comun import BASE, SR, huella, plantillasSlogans
 from p4_candidatos import similitud
 from p7_atributos import atributosSegmento
 
@@ -36,6 +35,7 @@ K = float(os.environ.get("K_SEGUNDOS", "1"))
 UMBRAL = float(os.environ.get("UMBRAL", "0.8"))
 JUNTAR = float(os.environ.get("JUNTAR", "4"))      # segundos de hueco que todavia cuentan como el mismo anuncio
 UMBRAL_HUELLA = 0.85   # se cuenta solo si el audio coincide con el anuncio real
+PLANTILLAS = plantillasSlogans()
 RUTA_MODELO = os.path.join(BASE, "modelo", "modelo_slogans.joblib")
 CARPETA_CLIPS = os.path.join(BASE, "clips_web")
 LIMA = ZoneInfo("America/Lima")
@@ -84,12 +84,12 @@ def clasificarBloque(m, y):
 
 
 def coincideHuella(a):
-    with open(os.path.join(BASE, "slogans.csv"), encoding="utf-8") as f:
-        s = next(s for s in csv.DictReader(f) if s["nombre"] == a["clase"])
-    ref = huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"])))
     t_ini, t_fin = a["ini"].timestamp(), a["fin"].timestamp()
     trozos = [y for (t, y) in estado["audio"] if t_ini - 4 <= t <= t_fin + 4]
-    return bool(trozos) and similitud(huella(np.concatenate(trozos)), ref).max() >= UMBRAL_HUELLA
+    if not trozos:
+        return False
+    H = huella(np.concatenate(trozos))
+    return any(similitud(H, ref).max() >= UMBRAL_HUELLA for ref in PLANTILLAS[a["clase"]])
 
 
 def confirmar(a):

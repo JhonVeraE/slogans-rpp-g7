@@ -45,6 +45,19 @@ def huella(y):
     return m.astype(np.float32)
 
 
+def plantillasSlogans():
+    # huellas de referencia de cada slogan: la de slogans.csv y las otras grabaciones del mismo
+    # slogan (versiones_slogans.csv); basta que el audio coincida con UNA
+    import csv
+    res = {}
+    for archivo in ("slogans.csv", "versiones_slogans.csv"):
+        with open(os.path.join(BASE, archivo), encoding="utf-8") as f:
+            for s in csv.DictReader(f):
+                res.setdefault(s["nombre"], []).append(
+                    huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"]))))
+    return res
+
+
 def normalizarTexto(t):
     t = unicodedata.normalize("NFD", t.lower())
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")

@@ -16,7 +16,7 @@ import pandas as pd
 import soundfile as sf
 from joblib import Parallel, delayed
 
-from comun import BASE, SR, huella, leerAudio, listaHoras, nombreHora, normalizarTexto
+from comun import BASE, SR, huella, leerAudio, listaHoras, nombreHora, normalizarTexto, plantillasSlogans
 from p4_candidatos import buscarPlantilla, leerPalabras, similitud
 from p7_atributos import SLOGANS_FINALES, atributosSegmento
 
@@ -90,16 +90,11 @@ def detectar(prob, clases, paso, minimo, solo, fase):
             (solo is not None and a["c"] in CORTOS and a["p"] >= solo)]
 
 
-def plantillas():
-    with open(os.path.join(BASE, "slogans.csv"), encoding="utf-8") as f:
-        return {s["nombre"]: huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"])))
-                for s in csv.DictReader(f) if s["nombre"] in SLOGANS_FINALES}
-
-
 def coincideHuella(a, hora, ref):
     # igual que la web: compara el audio desde 4 s antes hasta 5 s despues con la plantilla
     y = leerAudio(hora, max(0, a["ini"] - 4), a["fin"] + 5)
-    return similitud(huella(y), ref[a["c"]]).max() >= UMBRAL_HUELLA
+    H = huella(y)
+    return any(similitud(H, r).max() >= UMBRAL_HUELLA for r in ref[a["c"]])
 
 
 def evaluarRegla(nombre, probs, clases, reales, palabras, ref):
@@ -140,13 +135,37 @@ def evaluarRegla(nombre, probs, clases, reales, palabras, ref):
     return filas, detalle
 
 
+def medirRPPconTexto(probs, clases, palabras, ref):
+    # la huella de referencia no sirve para saber cuantas veces salio RPP (hay varias grabaciones),
+    # asi que aqui la verdad es la transcripcion: cada vez que dice "confianza y credibilidad"
+    veces = []
+    for hora, lista in palabras.items():
+        w = [(t, normalizarTexto(p)) for t, p in lista]
+        veces += [(hora, w[k][0]) for k in range(len(w) - 2)
+                  if [w[k][1], w[k + 1][1], w[k + 2][1]] == ["confianza", "y", "credibilidad"]]
+    filas = []
+    for nombre, refs in (("una grabacion", ref["RPP"][:1]), ("varias grabaciones", ref["RPP"])):
+        ok = 0
+        for fase in (0, 1):
+            apar = {}
+            for hora, ini in veces:
+                if hora not in apar:
+                    apar[hora] = [a for a in detectar(probs[hora], clases, 1.0, 1, None, fase)
+                                  if a["c"] == "RPP" and coincideHuella(a, hora, {"RPP": refs})]
+                ok += any(a["ini"] <= ini + 6 and a["fin"] + 1 >= ini - 1 for a in apar[hora])
+        filas.append({"referencia": nombre, "grabaciones": len(refs), "veces_texto": len(veces),
+                      "detectadas_pct": round(100 * ok / (2 * len(veces)))})
+    pd.DataFrame(filas).to_csv(os.path.join(CARPETA_RES, "p13_rpp_texto.csv"), index=False)
+    print(pd.DataFrame(filas).to_string(index=False))
+
+
 def mainProcess():
     clases, probs = probabilidades()
     reales = aparicionesReales()
     palabras = collections.defaultdict(list)
     for hora, ini, _, p in leerPalabras():
         palabras[hora].append((float(ini), p))
-    ref = plantillas()
+    ref = plantillasSlogans()
     filas = []
     for nombre in REGLAS:
         f, detalle = evaluarRegla(nombre, probs, clases, reales, palabras, ref)
@@ -154,6 +173,7 @@ def mainProcess():
         if nombre == "actual":
             pd.DataFrame(detalle, columns=["slogan", "hora", "inicio_s", "fin_s", "bloques", "prob_max", "texto"]) \
               .to_csv(os.path.join(CARPETA_RES, "p13_falsas.csv"), index=False)
+    medirRPPconTexto(probs, clases, palabras, ref)
     r = pd.DataFrame(filas)
     r.to_csv(os.path.join(CARPETA_RES, "p13_evaluacion.csv"), index=False)
     print("horas evaluadas:", round(sum(len(p) for p in probs.values()) * SALTO / 3600, 2))

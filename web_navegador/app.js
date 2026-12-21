@@ -168,7 +168,7 @@ function coincideHuella(a) {
   const y = new Float32Array(trozos.reduce((s, t) => s + t.length, 0));
   let o = 0; for (const t of trozos) { y.set(t, o); o += t.length; }
   const H = Atributos.huella(y, modelo.huella.filtro);
-  return Atributos.similitud(H, modelo.huella.plantillas[a.clase]) >= UMBRAL_HUELLA;
+  return modelo.huella.plantillas[a.clase].some((T) => Atributos.similitud(H, T) >= UMBRAL_HUELLA);
 }
 
 function cerrar(a) { pendientes.push(a); }

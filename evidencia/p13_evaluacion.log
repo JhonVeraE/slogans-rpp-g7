@@ -1,6 +1,9 @@
+        referencia  grabaciones  veces_texto  detectadas_pct
+     una grabacion            1          112              42
+varias grabaciones            8          112              52
 horas evaluadas: 24.97
     regla         slogan  reales  detectadas_pct  contadas  falsas falsas_por_hora
-   actual            RPP      65             100        65       0                
+   actual            RPP      65             100        96      18                
    actual       CAJA_ICA      18             100        18       0                
    actual   PLUS_ENERGIA      16             100        16       0                
    actual      INCA_KOLA      23             100        23       0                
@@ -10,7 +13,7 @@ horas evaluadas: 24.97
    actual        MIBANCO      12             100        12       0                
    actual         HEYFIT      13              88        12       0                
    actual INNOVA_SCHOOLS       9             100         9       0                
-   actual          TOTAL     216              99       214       0             0.0
+   actual          TOTAL     216              99       244      18             0.7
   parcial            RPP      65              99       118      36                
   parcial       CAJA_ICA      18             100        18       0                
   parcial   PLUS_ENERGIA      16             100        70      44                

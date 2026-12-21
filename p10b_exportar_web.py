@@ -5,7 +5,6 @@
 #   - prueba_atributos.json: unos bloques de audio con sus atributos calculados en Python,
 #     para comprobar que atributos.js da los mismos numeros
 
-import csv
 import json
 import os
 
@@ -14,7 +13,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from comun import BASE, SR, huella, leerAudio
+from comun import BASE, SR, plantillasSlogans
 from p7_atributos import SLOGANS_FINALES, atributosSegmento
 
 CARPETA = os.path.join(BASE, "web_navegador")
@@ -22,11 +21,8 @@ CARPETA = os.path.join(BASE, "web_navegador")
 
 def exportarHuellas(nombres=SLOGANS_FINALES):
     # plantilla del anuncio real de cada slogan: la web confirma comparando el audio
-    ref = {f["nombre"]: f for f in csv.DictReader(open(os.path.join(BASE, "slogans.csv"), encoding="utf-8"))}
-    plantillas = {}
-    for s in nombres:
-        h = huella(leerAudio(ref[s]["hora"], float(ref[s]["inicio"]), float(ref[s]["fin"])))
-        plantillas[s] = np.round(h.T, 4).tolist()          # [cuadro][banda]
+    ref = plantillasSlogans()
+    plantillas = {s: [np.round(h.T, 4).tolist() for h in ref[s]] for s in nombres}   # [version][cuadro][banda]
     filtro = librosa.filters.mel(sr=SR, n_fft=2048, n_mels=40, fmin=60, fmax=7600)
     return {"filtro": np.round(filtro, 9).tolist(), "plantillas": plantillas}
 

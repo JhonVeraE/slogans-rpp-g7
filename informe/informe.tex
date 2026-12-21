@@ -65,7 +65,7 @@ con todas las etiquetas y \textbf{\KappaSin} sin la opción ``no estoy seguro''.
 de 3 capas ocultas con k-fold por grupos y SMOTE. El modelo llegó a un F1 macro de \textbf{\FMacro},
 accuracy de \textbf{\Accuracy\%} y AUC de \textbf{\AucMacro}. Finalmente publicamos una página que escucha
 RPP en vivo y cuenta cada slogan en tiempo real: \URLweb. La web confirma cada detección comparando el audio con el anuncio real; sobre las
-25 horas grabadas detecta así el \textbf{\ContDet\%} de las apariciones (con la red sola había \AntFalsasHora{} falsas por hora).
+25 horas grabadas reduce las falsas de \AntFalsasHora{} por hora (red sola) a \ContFalsas{} en total, pero no cuenta las versiones del slogan que no tiene como referencia (RPP: detecta el \RppVarias\% de las veces que se dice la frase).
 \end{tcolorbox}
 
 \textbf{Palabras clave:} audio, slogans, librosa, FFT, MFCC, etiquetado manual, kappa, red neuronal, tiempo real.
@@ -601,7 +601,7 @@ La regla para contar (\cod{app:registrar}):
 \item los bloques del mismo slogan separados por 4 s o menos forman \textbf{una sola aparición}, para que un
 anuncio no se cuente dos o tres veces si en medio un bloque salió OTROS;
 \item la aparición se cuenta solo si el audio alrededor de la detección \textbf{coincide con la huella del anuncio
-real} de ese slogan (similitud $\geq 0.85$, la misma de la Sección~\ref{sec:cand}; \cod{app:coincideHuella}). La red
+real} de ese slogan (similitud $\geq 0.85$, la misma de la Sección~\ref{sec:cand}; \cod{app:coincideHuella}). RPP se compara con varias grabaciones (\cod{comun:plantillasSlogans}) y basta que coincida con una. La red
 \textbf{propone} el slogan y la huella lo \textbf{confirma}: con la red sola había muchas falsas
 (Sección~\ref{sec:continua}). La línea de tiempo muestra la salida de la red sin este filtro;
 \item cada aparición guarda su audio para poder verificarla escuchándolo (\cod{app:guardar}).
@@ -671,6 +671,14 @@ son favorables a la regla y en radio nueva pueden ser peores; (2) si la marca di
 versión del anuncio, no se cuenta; (3) el conteo depende de tener una referencia de cada anuncio, y la red por sí sola
 sigue teniendo las falsas de la fila ``Sin huella''.
 
+\textbf{Prueba aparte con RPP.} El límite (2) se nota en RPP, que emite ``confianza y credibilidad'' en varias
+grabaciones. Usando como verdad la transcripción (\RppVeces{} veces que se dice la frase), comparando con una sola
+grabación la web detectaba solo el \RppUna\%; con \RppGrab{} grabaciones detecta el \RppVarias\%. Por eso el
+\ContDet\% de la Tabla~\ref{tab:continua} \textbf{no debe leerse como la detección real en radio}: mide las apariciones
+que suenan como la grabación de referencia; muchas de las demás la red ni siquiera las propone. Las \ContFalsas{}
+falsas de la Tabla~\ref{tab:continua} son todas de RPP: coinciden con alguna de las grabaciones nuevas, pero no con la
+original ni con la transcripción, y no se verificaron escuchándolas.
+
 % ---------------------------------------------------------------- 5
 \newpage
 \section{Resultados}
@@ -732,7 +740,7 @@ los slogans cortos sube las emisiones contadas de 75\% a 89\%, con 8.5 aparicion
 \emph{(Sec.~\ref{sec:web}, Tabla~\ref{tab:reglas})}
 \item \textbf{Operación continua:} en las 25 horas grabadas la red sola daba \AntFalsasTotal{} falsas en
 \AntContadasTotal{} apariciones (\AntFalsasHora{} por hora). Confirmando con la huella del anuncio quedan \ContFalsas{}
-falsas en \ContContadas{} y se detecta el \textbf{\ContDet\%} de las apariciones; el F1 por bloque no basta para saber
+falsas en \ContContadas{} y se detecta el \textbf{\ContDet\%} de las apariciones que define la huella (en RPP, medido con la transcripción, solo el \RppVarias\%); el F1 por bloque no basta para saber
 qué tan confiable es el conteo. \emph{(Sec.~\ref{sec:continua}, Tablas~\ref{tab:continua} y \ref{tab:continuareglas})}
 \end{enumerate}
 
@@ -746,8 +754,7 @@ noticias. Por eso entrenamos con todos los bloques OTROS (4\,374) y la red ahora
 con umbral 0.8 en el k-fold; aun así, las horas de entretenimiento siguen con pocos ejemplos.
 \emph{Viabilidad}: la página de etiquetado ya existe; cargar 100 fragmentos más de esas horas toma unos 20 minutos
 por persona (la mediana de escucha de un fragmento OTROS fue de 13 s).
-\item \textbf{Guardar varias versiones de cada anuncio.} La web compara con una sola grabación, así que no cuenta las
-variantes del slogan. \emph{Viabilidad}: en las transcripciones se ven momentos con la frase pero sin coincidencia de
+\item \textbf{Guardar más versiones de cada anuncio.} Solo RPP se compara con varias grabaciones; los demás con una, así que no se cuentan sus variantes. \emph{Viabilidad}: en las transcripciones se ven momentos con la frase pero sin coincidencia de
 huella; basta escucharlos, guardar la plantilla de cada versión y comparar con todas (menos de 0.1 s cada una).
 \item \textbf{Reentrenar la red para que dependa menos de la huella.} \emph{Viabilidad}: las falsas de la red sola se pueden
 listar con el programa del paso 13 y usar como ejemplos de OTROS, junto con bloques cortados en distintos puntos; el
