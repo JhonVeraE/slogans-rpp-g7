@@ -178,7 +178,7 @@ def tablaContinua():
     for _, f in a.iterrows():
         nom = "\\textbf{Total}" if f.slogan == "TOTAL" else e(f.slogan)
         filas += f"{nom} & {f.reales} & {f.detectadas_pct}\\% & {f.contadas} & {f.falsas}\\\\\\hline\n"
-    nombres = {"actual": "Actual: 2 bloques, o 1 muy seguro en cortos", "solo2": "Siempre 2 bloques",
+    nombres = {"actual": "Actual: con huella en Mibanco y Cáritas", "anterior": "Anterior: sin huella", "solo2": "Siempre 2 bloques",
                "traslape2": "Salto 0.5 s, 2 ventanas", "traslape3": "Salto 0.5 s, 3 ventanas"}
     reglas = ""
     for k, nom in nombres.items():
@@ -187,7 +187,14 @@ def tablaContinua():
                    f"{d.loc['MIBANCO'].detectadas_pct}\\% & {d.loc['TOTAL'].falsas_por_hora}\\\\\\hline\n")
     t = a[a.slogan == "TOTAL"].iloc[0]
     tr = r[(r.regla == "traslape2") & (r.slogan == "TOTAL")].iloc[0]
-    return (macro("TablaContinua", filas) + macro("TablaContinuaReglas", reglas) + macro("ContDet", t.detectadas_pct)
+    ant = r[r.regla == "anterior"].set_index("slogan")
+    act = a.set_index("slogan")
+    extra = "".join(macro(f"{n}{q}", tab.loc[s, c]) for n, s in (("Cari", "CARITAS"), ("Mib", "MIBANCO"))
+                    for q, tab, c in (("AntFalsas", ant, "falsas"), ("AntContadas", ant, "contadas"), ("Falsas", act, "falsas"),
+                                      ("Contadas", act, "contadas"), ("Det", act, "detectadas_pct")))
+    extra += macro("AntFalsasTotal", ant.loc["TOTAL", "falsas"]) + macro("AntContadasTotal", ant.loc["TOTAL", "contadas"])
+    extra += macro("AntFalsasHora", ant.loc["TOTAL", "falsas_por_hora"])
+    return (extra + macro("TablaContinua", filas) + macro("TablaContinuaReglas", reglas) + macro("ContDet", t.detectadas_pct)
             + macro("ContContadas", t.contadas) + macro("ContFalsas", t.falsas) + macro("ContFalsasHora", t.falsas_por_hora)
             + macro("TraslapeDet", tr.detectadas_pct) + macro("TraslapeFalsasHora", tr.falsas_por_hora))
 

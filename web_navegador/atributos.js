@@ -221,6 +221,34 @@
     return d;
   }
 
+  // ---------- huella de audio (igual que comun.huella y p4_candidatos.similitud) ----------
+  // espectrograma mel de 40 bandas en dB (top 80), sin la media de cada cuadro
+  function huella(y, filtro) {
+    const S = espectrogramaPotencia(y, 2048, 800);
+    const dB = S.map((col) => filtro.map((fila) => {
+      let s = 0; for (let k = 0; k < fila.length; k++) s += fila[k] * col[k];
+      return 10 * Math.log10(Math.max(1e-10, s));
+    }));
+    let mx = -Infinity; for (const c of dB) for (const v of c) if (v > mx) mx = v;
+    return dB.map((c) => {
+      const r = c.map((v) => Math.max(v, mx - 80)), m = r.reduce((a, b) => a + b, 0) / r.length;
+      return r.map((v) => v - m);
+    });
+  }
+
+  // mayor similitud coseno entre la plantilla T y cualquier ventana del audio H
+  function similitud(H, T) {
+    const L = T.length, B = T[0].length, piso = L * B;
+    let norma = 0; for (const c of T) for (const v of c) norma += v * v;
+    let mejor = 0;
+    for (let p = 0; p + L <= H.length; p++) {
+      let num = 0, e = 0;
+      for (let i = 0; i < L; i++) for (let b = 0; b < B; b++) { num += H[p + i][b] * T[i][b]; e += H[p + i][b] ** 2; }
+      if (e >= piso) mejor = Math.max(mejor, num / (Math.sqrt(e * norma) + 1e-9));
+    }
+    return mejor;
+  }
+
   function atributosSegmento(y, filtros) {
     return Object.assign({}, estadisticasTiempo(y), atributosFFT(y), atributosMFCC(y, filtros));
   }
@@ -242,7 +270,7 @@
     return ex.map((v) => v / s);                  // softmax
   }
 
-  const api = { atributosSegmento, clasificar, SR };
+  const api = { atributosSegmento, clasificar, huella, similitud, SR };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.Atributos = api;
 })(typeof window !== "undefined" ? window : globalThis);

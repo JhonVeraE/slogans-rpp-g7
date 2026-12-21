@@ -27,7 +27,8 @@ import numpy as np
 import soundfile as sf
 from flask import Flask, Response, jsonify, render_template_string, send_from_directory
 
-from comun import BASE, SR
+from comun import BASE, SR, huella, leerAudio
+from p4_candidatos import similitud
 from p7_atributos import atributosSegmento
 
 URL_RADIO = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.audio"
@@ -35,7 +36,9 @@ K = float(os.environ.get("K_SEGUNDOS", "1"))
 UMBRAL = float(os.environ.get("UMBRAL", "0.8"))
 JUNTAR = float(os.environ.get("JUNTAR", "4"))      # segundos de hueco que todavia cuentan como el mismo anuncio
 MIN_BLOQUES = 2
-CORTOS = {"HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"}   # slogans < 1.5 s: basta 1 bloque muy seguro
+CORTOS = {"HEYFIT", "CAJA_AREQUIPA"}              # slogans < 1.5 s: basta 1 bloque muy seguro
+CON_HUELLA = {"MIBANCO", "CARITAS"}               # se cuentan solo si el audio coincide con el anuncio real
+UMBRAL_HUELLA = 0.85
 UMBRAL_SOLO = 0.95
 RUTA_MODELO = os.path.join(BASE, "modelo", "modelo_slogans.joblib")
 CARPETA_CLIPS = os.path.join(BASE, "clips_web")
@@ -53,6 +56,7 @@ estado = {
     "inicio": datetime.datetime.now(LIMA),
     "linea": collections.deque(maxlen=MAX_LINEA),
     "apariciones": [],
+    "pendientes": [],
     "abierta": None,         # aparicion que todavia puede crecer
     "bloques": 0,
     "ms": collections.deque(maxlen=200),
@@ -83,12 +87,35 @@ def clasificarBloque(m, y):
     return clase, prob, top
 
 
+def coincideHuella(a):
+    with open(os.path.join(BASE, "slogans.csv"), encoding="utf-8") as f:
+        s = next(s for s in csv.DictReader(f) if s["nombre"] == a["clase"])
+    ref = huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"])))
+    t_ini, t_fin = a["ini"].timestamp(), a["fin"].timestamp()
+    trozos = [y for (t, y) in estado["audio"] if t_ini - 4 <= t <= t_fin + 4]
+    return bool(trozos) and similitud(huella(np.concatenate(trozos)), ref).max() >= UMBRAL_HUELLA
+
+
+def confirmar(a):
+    a["confirmada"] = True
+    guardarClip(a)
+    estado["apariciones"].append(a)
+
+
 def cerrarAparicion(a):
     # se llama cuando la aparicion ya no puede crecer
-    if a["bloques"] >= MIN_BLOQUES or (a["clase"] in CORTOS and max(a["probs"]) >= UMBRAL_SOLO):
-        a["confirmada"] = True
-        guardarClip(a)
-        estado["apariciones"].append(a)
+    if a["clase"] in CON_HUELLA:
+        estado["pendientes"].append(a)        # espero el audio que sigue antes de comparar
+    elif a["bloques"] >= MIN_BLOQUES or (a["clase"] in CORTOS and max(a["probs"]) >= UMBRAL_SOLO):
+        confirmar(a)
+
+
+def revisarPendientes(ahora):
+    for a in list(estado["pendientes"]):
+        if (ahora - a["fin"]).total_seconds() >= 4:
+            estado["pendientes"].remove(a)
+            if coincideHuella(a):
+                confirmar(a)
 
 
 def guardarClip(a):
@@ -112,6 +139,7 @@ def registrar(clase, prob, top, y, ms):
         estado["audio"].append((ahora.timestamp(), y))
         estado["linea"].append({"t": ahora.strftime("%H:%M:%S"), "clase": clase, "prob": round(prob, 3)})
         estado["top"] = top
+        revisarPendientes(ahora)
         a = estado["abierta"]
         if clase not in ("OTROS", "SIN_MODELO"):
             if a and a["clase"] == clase and (ahora - a["fin"]).total_seconds() <= JUNTAR:

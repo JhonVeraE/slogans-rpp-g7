@@ -16,8 +16,8 @@ import pandas as pd
 import soundfile as sf
 from joblib import Parallel, delayed
 
-from comun import BASE, SR, listaHoras, nombreHora, normalizarTexto
-from p4_candidatos import buscarPlantilla, leerPalabras
+from comun import BASE, SR, huella, leerAudio, listaHoras, nombreHora, normalizarTexto
+from p4_candidatos import buscarPlantilla, leerPalabras, similitud
 from p7_atributos import SLOGANS_FINALES, atributosSegmento
 
 CARPETA_RES = os.path.join(BASE, "resultados")
@@ -29,9 +29,11 @@ FRASE = {"RPP": ["rpp"], "MINSA_DENGUE": ["tu vida", "dengue"], "INCA_KOLA": ["s
          "CAJA_ICA": ["progreso", "caja ica"], "CARITAS": ["corazon", "caritas"],
          "INNOVA_SCHOOLS": ["vida real", "innova"], "HEYFIT": ["gaseosa", "fit"],
          "MIBANCO": ["credicorp", "credit corp", "respaldo de", "mibanco", "mi banco"]}
-# cada regla: (segundos entre bloques, bloques minimos, probabilidad para aceptar 1 solo bloque)
-REGLAS = {"actual": (1.0, 2, 0.95), "solo2": (1.0, 2, None),
-          "traslape2": (0.5, 2, None), "traslape3": (0.5, 3, None)}
+CON_HUELLA = {"MIBANCO", "CARITAS"}   # la web los cuenta solo si el audio coincide con el anuncio real
+UMBRAL_HUELLA = 0.85
+# cada regla: (segundos entre bloques, bloques minimos, probabilidad para aceptar 1 solo bloque, usa huella)
+REGLAS = {"actual": (1.0, 2, 0.95, True), "anterior": (1.0, 2, 0.95, False), "solo2": (1.0, 2, None, False),
+          "traslape2": (0.5, 2, None, False), "traslape3": (0.5, 3, None, False)}
 
 
 def probabilidadesHora(ruta):
@@ -88,14 +90,30 @@ def detectar(prob, clases, paso, minimo, solo, fase):
             (solo is not None and a["c"] in CORTOS and a["p"] >= solo)]
 
 
-def evaluarRegla(nombre, probs, clases, reales, palabras):
-    paso, minimo, solo = REGLAS[nombre]
+def plantillas():
+    with open(os.path.join(BASE, "slogans.csv"), encoding="utf-8") as f:
+        return {s["nombre"]: huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"])))
+                for s in csv.DictReader(f) if s["nombre"] in CON_HUELLA}
+
+
+def coincideHuella(a, hora, ref):
+    # igual que la web: compara el audio desde 4 s antes hasta 5 s despues con la plantilla
+    y = leerAudio(hora, max(0, a["ini"] - 4), a["fin"] + 5)
+    return similitud(huella(y), ref[a["c"]]).max() >= UMBRAL_HUELLA
+
+
+def evaluarRegla(nombre, probs, clases, reales, palabras, ref):
+    paso, minimo, solo, conHuella = REGLAS[nombre]
     fases = [0, 1] if paso == 1.0 else [0]     # sin traslape pruebo los dos puntos de corte
     total, ok, contadas, falsas = (collections.Counter() for _ in range(4))
     detalle = []
     for fase in fases:
         for hora, prob in probs.items():
             apar = detectar(prob, clases, paso, minimo, solo, fase)
+            if conHuella:      # Mibanco y Caritas: basta 1 bloque, pero tiene que coincidir la huella
+                apar = [a for a in apar if a["c"] not in CON_HUELLA]
+                apar += [a for a in detectar(prob, clases, paso, 1, None, fase)
+                         if a["c"] in CON_HUELLA and coincideHuella(a, hora, ref)]
             for s, lista in reales.items():
                 for h, a, b, _ in lista:
                     if h == hora:
@@ -128,9 +146,10 @@ def mainProcess():
     palabras = collections.defaultdict(list)
     for hora, ini, _, p in leerPalabras():
         palabras[hora].append((float(ini), p))
+    ref = plantillas()
     filas = []
     for nombre in REGLAS:
-        f, detalle = evaluarRegla(nombre, probs, clases, reales, palabras)
+        f, detalle = evaluarRegla(nombre, probs, clases, reales, palabras, ref)
         filas += f
         if nombre == "actual":
             pd.DataFrame(detalle, columns=["slogan", "hora", "inicio_s", "fin_s", "bloques", "prob_max", "texto"]) \

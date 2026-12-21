@@ -5,6 +5,7 @@
 #   - prueba_atributos.json: unos bloques de audio con sus atributos calculados en Python,
 #     para comprobar que atributos.js da los mismos numeros
 
+import csv
 import json
 import os
 
@@ -13,10 +14,21 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from comun import BASE, SR
+from comun import BASE, SR, huella, leerAudio
 from p7_atributos import atributosSegmento
 
 CARPETA = os.path.join(BASE, "web_navegador")
+
+
+def exportarHuellas(nombres=("CARITAS", "MIBANCO")):
+    # plantilla del anuncio real de los slogans que la web confirma comparando el audio
+    ref = {f["nombre"]: f for f in csv.DictReader(open(os.path.join(BASE, "slogans.csv"), encoding="utf-8"))}
+    plantillas = {}
+    for s in nombres:
+        h = huella(leerAudio(ref[s]["hora"], float(ref[s]["inicio"]), float(ref[s]["fin"])))
+        plantillas[s] = np.round(h.T, 4).tolist()          # [cuadro][banda]
+    filtro = librosa.filters.mel(sr=SR, n_fft=2048, n_mels=40, fmin=60, fmax=7600)
+    return {"filtro": np.round(filtro, 9).tolist(), "plantillas": plantillas}
 
 
 def exportarModelo():
@@ -27,6 +39,7 @@ def exportarModelo():
         "media": m["escala"].mean_.tolist(),
         "escala": m["escala"].scale_.tolist(),
         "clases": m["clases"],
+        "huella": exportarHuellas(),
         "capas": [{"W": np.round(W, 7).tolist(), "b": np.round(b, 7).tolist()}
                   for W, b in zip(red.coefs_, red.intercepts_)],
         "filtros": {

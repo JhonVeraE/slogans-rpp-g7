@@ -1957,7 +1957,8 @@ import numpy as np
 import soundfile as sf
 from flask import Flask, Response, jsonify, render_template_string, send_from_directory
 
-from comun import BASE, SR
+from comun import BASE, SR, huella, leerAudio
+from p4_candidatos import similitud
 from p7_atributos import atributosSegmento
 
 URL_RADIO = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.audio"
@@ -1965,7 +1966,9 @@ K = float(os.environ.get("K_SEGUNDOS", "1"))
 UMBRAL = float(os.environ.get("UMBRAL", "0.8"))
 JUNTAR = float(os.environ.get("JUNTAR", "4"))      # segundos de hueco que todavia cuentan como el mismo anuncio
 MIN_BLOQUES = 2
-CORTOS = {"HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"}   # slogans < 1.5 s: basta 1 bloque muy seguro
+CORTOS = {"HEYFIT", "CAJA_AREQUIPA"}              # slogans < 1.5 s: basta 1 bloque muy seguro
+CON_HUELLA = {"MIBANCO", "CARITAS"}               # se cuentan solo si el audio coincide con el anuncio real
+UMBRAL_HUELLA = 0.85
 UMBRAL_SOLO = 0.95
 RUTA_MODELO = os.path.join(BASE, "modelo", "modelo_slogans.joblib")
 CARPETA_CLIPS = os.path.join(BASE, "clips_web")
@@ -1983,6 +1986,7 @@ estado = {
     "inicio": datetime.datetime.now(LIMA),
     "linea": collections.deque(maxlen=MAX_LINEA),
     "apariciones": [],
+    "pendientes": [],
     "abierta": None,         # aparicion que todavia puede crecer
     "bloques": 0,
     "ms": collections.deque(maxlen=200),
@@ -2023,17 +2027,46 @@ def clasificarBloque(m, y):
     return clase, prob, top
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{106}{p10\_web.py :: cerrarAparicion}\label{cod:p10_web:cerrarAparicion}
+\begin{cuadro}{106}{p10\_web.py :: coincideHuella}\label{cod:p10_web:coincideHuella}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def coincideHuella(a):
+    with open(os.path.join(BASE, "slogans.csv"), encoding="utf-8") as f:
+        s = next(s for s in csv.DictReader(f) if s["nombre"] == a["clase"])
+    ref = huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"])))
+    t_ini, t_fin = a["ini"].timestamp(), a["fin"].timestamp()
+    trozos = [y for (t, y) in estado["audio"] if t_ini - 4 <= t <= t_fin + 4]
+    return bool(trozos) and similitud(huella(np.concatenate(trozos)), ref).max() >= UMBRAL_HUELLA
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{107}{p10\_web.py :: confirmar}\label{cod:p10_web:confirmar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def confirmar(a):
+    a["confirmada"] = True
+    guardarClip(a)
+    estado["apariciones"].append(a)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{108}{p10\_web.py :: cerrarAparicion}\label{cod:p10_web:cerrarAparicion}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def cerrarAparicion(a):
     # se llama cuando la aparicion ya no puede crecer
-    if a["bloques"] >= MIN_BLOQUES or (a["clase"] in CORTOS and max(a["probs"]) >= UMBRAL_SOLO):
-        a["confirmada"] = True
-        guardarClip(a)
-        estado["apariciones"].append(a)
+    if a["clase"] in CON_HUELLA:
+        estado["pendientes"].append(a)        # espero el audio que sigue antes de comparar
+    elif a["bloques"] >= MIN_BLOQUES or (a["clase"] in CORTOS and max(a["probs"]) >= UMBRAL_SOLO):
+        confirmar(a)
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{107}{p10\_web.py :: guardarClip}\label{cod:p10_web:guardarClip}
+\begin{cuadro}{109}{p10\_web.py :: revisarPendientes}\label{cod:p10_web:revisarPendientes}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def revisarPendientes(ahora):
+    for a in list(estado["pendientes"]):
+        if (ahora - a["fin"]).total_seconds() >= 4:
+            estado["pendientes"].remove(a)
+            if coincideHuella(a):
+                confirmar(a)
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{110}{p10\_web.py :: guardarClip}\label{cod:p10_web:guardarClip}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def guardarClip(a):
     os.makedirs(CARPETA_CLIPS, exist_ok=True)
@@ -2048,7 +2081,7 @@ def guardarClip(a):
         os.remove(os.path.join(CARPETA_CLIPS, v))
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{108}{p10\_web.py :: registrar}\label{cod:p10_web:registrar}
+\begin{cuadro}{111}{p10\_web.py :: registrar}\label{cod:p10_web:registrar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def registrar(clase, prob, top, y, ms):
     ahora = datetime.datetime.now(LIMA)
@@ -2058,6 +2091,7 @@ def registrar(clase, prob, top, y, ms):
         estado["audio"].append((ahora.timestamp(), y))
         estado["linea"].append({"t": ahora.strftime("%H:%M:%S"), "clase": clase, "prob": round(prob, 3)})
         estado["top"] = top
+        revisarPendientes(ahora)
         a = estado["abierta"]
         if clase not in ("OTROS", "SIN_MODELO"):
             if a and a["clase"] == clase and (ahora - a["fin"]).total_seconds() <= JUNTAR:
@@ -2074,7 +2108,7 @@ def registrar(clase, prob, top, y, ms):
             estado["abierta"] = None
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{109}{p10\_web.py :: hiloRadio}\label{cod:p10_web:hiloRadio}
+\begin{cuadro}{112}{p10\_web.py :: hiloRadio}\label{cod:p10_web:hiloRadio}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def hiloRadio():
     m = cargarModelo()
@@ -2105,7 +2139,7 @@ def hiloRadio():
         time.sleep(5)                 # si se corta, espero y me reconecto
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{110}{p10\_web.py :: resumen}\label{cod:p10_web:resumen}
+\begin{cuadro}{113}{p10\_web.py :: resumen}\label{cod:p10_web:resumen}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def resumen():
     veces, segundos = collections.Counter(), collections.Counter()
@@ -2116,7 +2150,7 @@ def resumen():
             for c in NOMBRES if c != "OTROS"]
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{111}{p10\_web.py :: filaAparicion}\label{cod:p10_web:filaAparicion}
+\begin{cuadro}{114}{p10\_web.py :: filaAparicion}\label{cod:p10_web:filaAparicion}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def filaAparicion(a):
     return {"slogan": a["clase"], "nombre": NOMBRES.get(a["clase"], a["clase"]),
@@ -2125,7 +2159,7 @@ def filaAparicion(a):
             "prob": round(float(np.mean(a["probs"])), 3), "bloques": a["bloques"], "clip": a["clip"]}
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{112}{p10\_web.py :: inicio}\label{cod:p10_web:inicio}
+\begin{cuadro}{115}{p10\_web.py :: inicio}\label{cod:p10_web:inicio}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 @app.route("/")
 def inicio():
@@ -2133,7 +2167,7 @@ def inicio():
                                   nombres=NOMBRES)
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{113}{p10\_web.py :: apiEstado}\label{cod:p10_web:apiEstado}
+\begin{cuadro}{116}{p10\_web.py :: apiEstado}\label{cod:p10_web:apiEstado}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 @app.route("/api/estado")
 def apiEstado():
@@ -2155,7 +2189,7 @@ def apiEstado():
         })
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{114}{p10\_web.py :: apiCsv}\label{cod:p10_web:apiCsv}
+\begin{cuadro}{117}{p10\_web.py :: apiCsv}\label{cod:p10_web:apiCsv}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 @app.route("/api/apariciones.csv")
 def apiCsv():
@@ -2169,14 +2203,14 @@ def apiCsv():
                     headers={"Content-Disposition": "attachment; filename=apariciones_rpp.csv"})
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{115}{p10\_web.py :: clip}\label{cod:p10_web:clip}
+\begin{cuadro}{118}{p10\_web.py :: clip}\label{cod:p10_web:clip}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 @app.route("/clips/<path:nombre>")
 def clip(nombre):
     return send_from_directory(CARPETA_CLIPS, nombre)
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{116}{p10\_web.py :: mainProcess}\label{cod:p10_web:mainProcess}
+\begin{cuadro}{119}{p10\_web.py :: mainProcess}\label{cod:p10_web:mainProcess}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def mainProcess():
     threading.Thread(target=hiloRadio, daemon=True).start()
@@ -2184,7 +2218,7 @@ def mainProcess():
 \end{Verbatim}
 \end{cuadro}
 \subsection*{p10b\_exportar\_web.py}
-\begin{cuadro}{117}{p10b\_exportar\_web.py :: cabecera y constantes}\label{cod:p10b_exportar_web:cabecera}
+\begin{cuadro}{120}{p10b\_exportar\_web.py :: cabecera y constantes}\label{cod:p10b_exportar_web:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 # p10b_exportar_web.py
 # Paso 10b: paso el modelo entrenado a la pagina que corre EN EL NAVEGADOR
@@ -2193,6 +2227,7 @@ def mainProcess():
 #   - prueba_atributos.json: unos bloques de audio con sus atributos calculados en Python,
 #     para comprobar que atributos.js da los mismos numeros
 
+import csv
 import json
 import os
 
@@ -2201,7 +2236,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from comun import BASE, SR
+from comun import BASE, SR, huella, leerAudio
 from p7_atributos import atributosSegmento
 
 CARPETA = os.path.join(BASE, "web_navegador")
@@ -2210,7 +2245,20 @@ if __name__ == "__main__":
     mainProcess()
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{118}{p10b\_exportar\_web.py :: exportarModelo}\label{cod:p10b_exportar_web:exportarModelo}
+\begin{cuadro}{121}{p10b\_exportar\_web.py :: exportarHuellas}\label{cod:p10b_exportar_web:exportarHuellas}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def exportarHuellas(nombres=("CARITAS", "MIBANCO")):
+    # plantilla del anuncio real de los slogans que la web confirma comparando el audio
+    ref = {f["nombre"]: f for f in csv.DictReader(open(os.path.join(BASE, "slogans.csv"), encoding="utf-8"))}
+    plantillas = {}
+    for s in nombres:
+        h = huella(leerAudio(ref[s]["hora"], float(ref[s]["inicio"]), float(ref[s]["fin"])))
+        plantillas[s] = np.round(h.T, 4).tolist()          # [cuadro][banda]
+    filtro = librosa.filters.mel(sr=SR, n_fft=2048, n_mels=40, fmin=60, fmax=7600)
+    return {"filtro": np.round(filtro, 9).tolist(), "plantillas": plantillas}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{122}{p10b\_exportar\_web.py :: exportarModelo}\label{cod:p10b_exportar_web:exportarModelo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def exportarModelo():
     m = joblib.load(os.path.join(BASE, "modelo", "modelo_slogans.joblib"))
@@ -2220,6 +2268,7 @@ def exportarModelo():
         "media": m["escala"].mean_.tolist(),
         "escala": m["escala"].scale_.tolist(),
         "clases": m["clases"],
+        "huella": exportarHuellas(),
         "capas": [{"W": np.round(W, 7).tolist(), "b": np.round(b, 7).tolist()}
                   for W, b in zip(red.coefs_, red.intercepts_)],
         "filtros": {
@@ -2233,7 +2282,7 @@ def exportarModelo():
     return m
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{119}{p10b\_exportar\_web.py :: exportarPrueba}\label{cod:p10b_exportar_web:exportarPrueba}
+\begin{cuadro}{123}{p10b\_exportar\_web.py :: exportarPrueba}\label{cod:p10b_exportar_web:exportarPrueba}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def exportarPrueba(m, n=6):
     # bloques de slogans y de OTROS ya etiquetados
@@ -2255,7 +2304,7 @@ def exportarPrueba(m, n=6):
     print("prueba_atributos.json:", len(casos), "bloques")
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{120}{p10b\_exportar\_web.py :: mainProcess}\label{cod:p10b_exportar_web:mainProcess}
+\begin{cuadro}{124}{p10b\_exportar\_web.py :: mainProcess}\label{cod:p10b_exportar_web:mainProcess}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def mainProcess():
     os.makedirs(CARPETA, exist_ok=True)
@@ -2264,7 +2313,7 @@ def mainProcess():
 \end{Verbatim}
 \end{cuadro}
 \subsection*{p11\_figuras\_informe.py}
-\begin{cuadro}{121}{p11\_figuras\_informe.py :: cabecera y constantes}\label{cod:p11_figuras_informe:cabecera}
+\begin{cuadro}{125}{p11\_figuras\_informe.py :: cabecera y constantes}\label{cod:p11_figuras_informe:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 # p11_figuras_informe.py
 # Paso 11: tablas y figuras de evidencia para el informe
@@ -2308,7 +2357,7 @@ if __name__ == "__main__":
     mainProcess()
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{122}{p11\_figuras\_informe.py :: horaReal}\label{cod:p11_figuras_informe:horaReal}
+\begin{cuadro}{126}{p11\_figuras\_informe.py :: horaReal}\label{cod:p11_figuras_informe:horaReal}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def horaReal(hora, segundos):
     t0 = datetime.datetime.strptime(hora.replace("rpp_", ""), "%Y%m%d_%H%M%S")
@@ -2316,14 +2365,14 @@ def horaReal(hora, segundos):
     return t.strftime("%H:%M:%S:") + f"{t.microsecond // 1000:03d}"
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{123}{p11\_figuras\_informe.py :: leerConsenso}\label{cod:p11_figuras_informe:leerConsenso}
+\begin{cuadro}{127}{p11\_figuras\_informe.py :: leerConsenso}\label{cod:p11_figuras_informe:leerConsenso}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def leerConsenso():
     with open(os.path.join(CARPETA_RES, "consenso_fragmentos.json"), encoding="utf-8") as f:
         return json.load(f)
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{124}{p11\_figuras\_informe.py :: emisionesPorSlogan}\label{cod:p11_figuras_informe:emisionesPorSlogan}
+\begin{cuadro}{128}{p11\_figuras\_informe.py :: emisionesPorSlogan}\label{cod:p11_figuras_informe:emisionesPorSlogan}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def emisionesPorSlogan(final):
     em = collections.defaultdict(list)
@@ -2333,7 +2382,7 @@ def emisionesPorSlogan(final):
     return em
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{125}{p11\_figuras\_informe.py :: cuadroSlogans}\label{cod:p11_figuras_informe:cuadroSlogans}
+\begin{cuadro}{129}{p11\_figuras\_informe.py :: cuadroSlogans}\label{cod:p11_figuras_informe:cuadroSlogans}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def cuadroSlogans(em, final):
     filas = []
@@ -2355,7 +2404,7 @@ def cuadroSlogans(em, final):
     return df
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{126}{p11\_figuras\_informe.py :: cuadroMuestras}\label{cod:p11_figuras_informe:cuadroMuestras}
+\begin{cuadro}{130}{p11\_figuras\_informe.py :: cuadroMuestras}\label{cod:p11_figuras_informe:cuadroMuestras}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def cuadroMuestras(em, segs):
     filas = []
@@ -2391,7 +2440,7 @@ def cuadroMuestras(em, segs):
     print("cuadro de muestras listo:", len(filas), "muestras")
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{127}{p11\_figuras\_informe.py :: histogramasPorSlogan}\label{cod:p11_figuras_informe:histogramasPorSlogan}
+\begin{cuadro}{131}{p11\_figuras\_informe.py :: histogramasPorSlogan}\label{cod:p11_figuras_informe:histogramasPorSlogan}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def histogramasPorSlogan(df, ranking, n_atr=2):
     atr = ranking.atributo.tolist()[:n_atr]
@@ -2416,7 +2465,7 @@ def histogramasPorSlogan(df, ranking, n_atr=2):
     print("histogramas por slogan:", atr)
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{128}{p11\_figuras\_informe.py :: ejemploAtributos}\label{cod:p11_figuras_informe:ejemploAtributos}
+\begin{cuadro}{132}{p11\_figuras\_informe.py :: ejemploAtributos}\label{cod:p11_figuras_informe:ejemploAtributos}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def ejemploAtributos(df):
     cols = ["t_rms", "t_zcr_media", "t_curtosis", "t_entropia_energia", "f_centroide", "f_rolloff85",
@@ -2427,7 +2476,7 @@ def ejemploAtributos(df):
     print(ej.round(3).to_string())
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{129}{p11\_figuras\_informe.py :: mainProcess}\label{cod:p11_figuras_informe:mainProcess}
+\begin{cuadro}{133}{p11\_figuras\_informe.py :: mainProcess}\label{cod:p11_figuras_informe:mainProcess}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def mainProcess():
     final = leerConsenso()
@@ -2442,7 +2491,7 @@ def mainProcess():
 \end{Verbatim}
 \end{cuadro}
 \subsection*{p12\_regla\_conteo.py}
-\begin{cuadro}{130}{p12\_regla\_conteo.py :: cabecera y constantes}\label{cod:p12_regla_conteo:cabecera}
+\begin{cuadro}{134}{p12\_regla\_conteo.py :: cabecera y constantes}\label{cod:p12_regla_conteo:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 # p12_regla_conteo.py
 # Paso 12: elijo la regla con la que la web cuenta una "aparicion" de un slogan
@@ -2482,7 +2531,7 @@ if __name__ == "__main__":
     mainProcess(sys.argv)
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{131}{p12\_regla\_conteo.py :: probabilidadesFueraDeFold}\label{cod:p12_regla_conteo:probabilidadesFueraDeFold}
+\begin{cuadro}{135}{p12\_regla\_conteo.py :: probabilidadesFueraDeFold}\label{cod:p12_regla_conteo:probabilidadesFueraDeFold}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def probabilidadesFueraDeFold(k, n_medio):
     ruta = os.path.join(CARPETA_RES, "p12_prob_fuera_de_fold.csv")
@@ -2500,7 +2549,7 @@ def probabilidadesFueraDeFold(k, n_medio):
     return out
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{132}{p12\_regla\_conteo.py :: apariciones}\label{cod:p12_regla_conteo:apariciones}
+\begin{cuadro}{136}{p12\_regla\_conteo.py :: apariciones}\label{cod:p12_regla_conteo:apariciones}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def apariciones(filas, clases, regla):
     # filas: bloques de una misma secuencia, ordenados por tiempo; misma logica que la web
@@ -2525,7 +2574,7 @@ def apariciones(filas, clases, regla):
             (u_solo is not None and a["pmax"] >= u_solo and (not solo_cortos or a["c"] in CORTOS))]
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{133}{p12\_regla\_conteo.py :: mainProcess}\label{cod:p12_regla_conteo:mainProcess}
+\begin{cuadro}{137}{p12\_regla\_conteo.py :: mainProcess}\label{cod:p12_regla_conteo:mainProcess}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def mainProcess(argv):
     k = float(argv[1]) if len(argv) > 1 else 1.0
@@ -2567,7 +2616,7 @@ def mainProcess(argv):
 \end{Verbatim}
 \end{cuadro}
 \subsection*{p13\_evaluacion\_continua.py}
-\begin{cuadro}{134}{p13\_evaluacion\_continua.py :: cabecera y constantes}\label{cod:p13_evaluacion_continua:cabecera}
+\begin{cuadro}{138}{p13\_evaluacion\_continua.py :: cabecera y constantes}\label{cod:p13_evaluacion_continua:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 # p13_evaluacion_continua.py
 # Paso 13: pruebo el modelo como trabaja la web, sobre las 25 horas grabadas
@@ -2587,8 +2636,8 @@ import pandas as pd
 import soundfile as sf
 from joblib import Parallel, delayed
 
-from comun import BASE, SR, listaHoras, nombreHora, normalizarTexto
-from p4_candidatos import buscarPlantilla, leerPalabras
+from comun import BASE, SR, huella, leerAudio, listaHoras, nombreHora, normalizarTexto
+from p4_candidatos import buscarPlantilla, leerPalabras, similitud
 from p7_atributos import SLOGANS_FINALES, atributosSegmento
 
 CARPETA_RES = os.path.join(BASE, "resultados")
@@ -2600,15 +2649,17 @@ FRASE = {"RPP": ["rpp"], "MINSA_DENGUE": ["tu vida", "dengue"], "INCA_KOLA": ["s
          "CAJA_ICA": ["progreso", "caja ica"], "CARITAS": ["corazon", "caritas"],
          "INNOVA_SCHOOLS": ["vida real", "innova"], "HEYFIT": ["gaseosa", "fit"],
          "MIBANCO": ["credicorp", "credit corp", "respaldo de", "mibanco", "mi banco"]}
-# cada regla: (segundos entre bloques, bloques minimos, probabilidad para aceptar 1 solo bloque)
-REGLAS = {"actual": (1.0, 2, 0.95), "solo2": (1.0, 2, None),
-          "traslape2": (0.5, 2, None), "traslape3": (0.5, 3, None)}
+CON_HUELLA = {"MIBANCO", "CARITAS"}   # la web los cuenta solo si el audio coincide con el anuncio real
+UMBRAL_HUELLA = 0.85
+# cada regla: (segundos entre bloques, bloques minimos, probabilidad para aceptar 1 solo bloque, usa huella)
+REGLAS = {"actual": (1.0, 2, 0.95, True), "anterior": (1.0, 2, 0.95, False), "solo2": (1.0, 2, None, False),
+          "traslape2": (0.5, 2, None, False), "traslape3": (0.5, 3, None, False)}
 
 if __name__ == "__main__":
     mainProcess()
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{135}{p13\_evaluacion\_continua.py :: probabilidadesHora}\label{cod:p13_evaluacion_continua:probabilidadesHora}
+\begin{cuadro}{139}{p13\_evaluacion\_continua.py :: probabilidadesHora}\label{cod:p13_evaluacion_continua:probabilidadesHora}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def probabilidadesHora(ruta):
     m = joblib.load(os.path.join(BASE, "modelo", "modelo_slogans.joblib"))
@@ -2625,7 +2676,7 @@ def probabilidadesHora(ruta):
     return nombreHora(ruta), list(m["clases"]), p.astype(np.float32)
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{136}{p13\_evaluacion\_continua.py :: probabilidades}\label{cod:p13_evaluacion_continua:probabilidades}
+\begin{cuadro}{140}{p13\_evaluacion\_continua.py :: probabilidades}\label{cod:p13_evaluacion_continua:probabilidades}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def probabilidades():
     if not os.path.exists(RUTA_PROB):
@@ -2635,7 +2686,7 @@ def probabilidades():
     return [str(c) for c in z["clases"]], {h: z[h] for h in z.files if h != "clases"}
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{137}{p13\_evaluacion\_continua.py :: aparicionesReales}\label{cod:p13_evaluacion_continua:aparicionesReales}
+\begin{cuadro}{141}{p13\_evaluacion\_continua.py :: aparicionesReales}\label{cod:p13_evaluacion_continua:aparicionesReales}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def aparicionesReales():
     reales = {}
@@ -2646,7 +2697,7 @@ def aparicionesReales():
     return reales
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{138}{p13\_evaluacion\_continua.py :: detectar}\label{cod:p13_evaluacion_continua:detectar}
+\begin{cuadro}{142}{p13\_evaluacion\_continua.py :: detectar}\label{cod:p13_evaluacion_continua:detectar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def detectar(prob, clases, paso, minimo, solo, fase):
     # la misma logica que la web: probabilidad >= 0.8 y se juntan huecos de 4 s o menos
@@ -2670,16 +2721,36 @@ def detectar(prob, clases, paso, minimo, solo, fase):
             (solo is not None and a["c"] in CORTOS and a["p"] >= solo)]
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{139}{p13\_evaluacion\_continua.py :: evaluarRegla}\label{cod:p13_evaluacion_continua:evaluarRegla}
+\begin{cuadro}{143}{p13\_evaluacion\_continua.py :: plantillas}\label{cod:p13_evaluacion_continua:plantillas}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
-def evaluarRegla(nombre, probs, clases, reales, palabras):
-    paso, minimo, solo = REGLAS[nombre]
+def plantillas():
+    with open(os.path.join(BASE, "slogans.csv"), encoding="utf-8") as f:
+        return {s["nombre"]: huella(leerAudio(s["hora"], float(s["inicio"]), float(s["fin"])))
+                for s in csv.DictReader(f) if s["nombre"] in CON_HUELLA}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{144}{p13\_evaluacion\_continua.py :: coincideHuella}\label{cod:p13_evaluacion_continua:coincideHuella}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def coincideHuella(a, hora, ref):
+    # igual que la web: compara el audio desde 4 s antes hasta 5 s despues con la plantilla
+    y = leerAudio(hora, max(0, a["ini"] - 4), a["fin"] + 5)
+    return similitud(huella(y), ref[a["c"]]).max() >= UMBRAL_HUELLA
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{145}{p13\_evaluacion\_continua.py :: evaluarRegla}\label{cod:p13_evaluacion_continua:evaluarRegla}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+def evaluarRegla(nombre, probs, clases, reales, palabras, ref):
+    paso, minimo, solo, conHuella = REGLAS[nombre]
     fases = [0, 1] if paso == 1.0 else [0]     # sin traslape pruebo los dos puntos de corte
     total, ok, contadas, falsas = (collections.Counter() for _ in range(4))
     detalle = []
     for fase in fases:
         for hora, prob in probs.items():
             apar = detectar(prob, clases, paso, minimo, solo, fase)
+            if conHuella:      # Mibanco y Caritas: basta 1 bloque, pero tiene que coincidir la huella
+                apar = [a for a in apar if a["c"] not in CON_HUELLA]
+                apar += [a for a in detectar(prob, clases, paso, 1, None, fase)
+                         if a["c"] in CON_HUELLA and coincideHuella(a, hora, ref)]
             for s, lista in reales.items():
                 for h, a, b, _ in lista:
                     if h == hora:
@@ -2706,7 +2777,7 @@ def evaluarRegla(nombre, probs, clases, reales, palabras):
     return filas, detalle
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{140}{p13\_evaluacion\_continua.py :: mainProcess}\label{cod:p13_evaluacion_continua:mainProcess}
+\begin{cuadro}{146}{p13\_evaluacion\_continua.py :: mainProcess}\label{cod:p13_evaluacion_continua:mainProcess}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 def mainProcess():
     clases, probs = probabilidades()
@@ -2714,9 +2785,10 @@ def mainProcess():
     palabras = collections.defaultdict(list)
     for hora, ini, _, p in leerPalabras():
         palabras[hora].append((float(ini), p))
+    ref = plantillas()
     filas = []
     for nombre in REGLAS:
-        f, detalle = evaluarRegla(nombre, probs, clases, reales, palabras)
+        f, detalle = evaluarRegla(nombre, probs, clases, reales, palabras, ref)
         filas += f
         if nombre == "actual":
             pd.DataFrame(detalle, columns=["slogan", "hora", "inicio_s", "fin_s", "bloques", "prob_max", "texto"]) \
@@ -2728,7 +2800,7 @@ def mainProcess():
 \end{Verbatim}
 \end{cuadro}
 \subsection*{web\_navegador/atributos.js}
-\begin{cuadro}{141}{web\_navegador/atributos.js :: cabecera y constantes}\label{cod:atributos:cabecera}
+\begin{cuadro}{147}{web\_navegador/atributos.js :: cabecera y constantes}\label{cod:atributos:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // atributos.js
 // Los MISMOS 70 atributos de p7_atributos.py, calculados en JavaScript para que el navegador
@@ -2751,13 +2823,13 @@ def mainProcess():
   // ---------- utilidades ----------
   const suma = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; return s; };
 
-  const api = { atributosSegmento, clasificar, SR };
+  const api = { atributosSegmento, clasificar, huella, similitud, SR };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.Atributos = api;
 })(typeof window !== "undefined" ? window : globalThis);
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{142}{web\_navegador/atributos.js :: tabla}\label{cod:atributos:tabla}
+\begin{cuadro}{148}{web\_navegador/atributos.js :: tabla}\label{cod:atributos:tabla}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function tabla(n) {
     if (!tablas[n]) {
@@ -2771,7 +2843,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{143}{web\_navegador/atributos.js :: fftPot2}\label{cod:atributos:fftPot2}
+\begin{cuadro}{149}{web\_navegador/atributos.js :: fftPot2}\label{cod:atributos:fftPot2}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function fftPot2(re, im, inversa) {         // en el mismo arreglo
     const n = re.length, { c, s, rev } = tabla(n);
@@ -2794,7 +2866,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{144}{web\_navegador/atributos.js :: fft}\label{cod:atributos:fft}
+\begin{cuadro}{150}{web\_navegador/atributos.js :: fft}\label{cod:atributos:fft}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function fft(re0, im0) {
     const n = re0.length;
@@ -2824,7 +2896,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{145}{web\_navegador/atributos.js :: potenciaRfft}\label{cod:atributos:potenciaRfft}
+\begin{cuadro}{151}{web\_navegador/atributos.js :: potenciaRfft}\label{cod:atributos:potenciaRfft}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function potenciaRfft(x) {           // |rfft(x)|^2, largo n/2 + 1
     const n = x.length;
@@ -2835,7 +2907,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{146}{web\_navegador/atributos.js :: percentil}\label{cod:atributos:percentil}
+\begin{cuadro}{152}{web\_navegador/atributos.js :: percentil}\label{cod:atributos:percentil}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function percentil(ordenado, q) {    // igual a np.percentile (interpolacion lineal)
     const pos = (ordenado.length - 1) * q / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
@@ -2843,7 +2915,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{147}{web\_navegador/atributos.js :: estadisticasTiempo}\label{cod:atributos:estadisticasTiempo}
+\begin{cuadro}{153}{web\_navegador/atributos.js :: estadisticasTiempo}\label{cod:atributos:estadisticasTiempo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- a) estadisticas en el tiempo ----------
   function estadisticasTiempo(y) {
@@ -2885,7 +2957,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{148}{web\_navegador/atributos.js :: zcrLibrosa}\label{cod:atributos:zcrLibrosa}
+\begin{cuadro}{154}{web\_navegador/atributos.js :: zcrLibrosa}\label{cod:atributos:zcrLibrosa}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function zcrLibrosa(y, fl, hop) {
     const pad = Math.floor(fl / 2), n = y.length;
@@ -2902,7 +2974,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{149}{web\_navegador/atributos.js :: atributosFFT}\label{cod:atributos:atributosFFT}
+\begin{cuadro}{155}{web\_navegador/atributos.js :: atributosFFT}\label{cod:atributos:atributosFFT}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- b) atributos de la FFT ----------
   function atributosFFT(y) {
@@ -2935,7 +3007,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{150}{web\_navegador/atributos.js :: espectrogramaPotencia}\label{cod:atributos:espectrogramaPotencia}
+\begin{cuadro}{156}{web\_navegador/atributos.js :: espectrogramaPotencia}\label{cod:atributos:espectrogramaPotencia}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- c) MFCC y chroma con los filtros de librosa ----------
   function espectrogramaPotencia(y, nfft, hop) {   // librosa.stft centrado, relleno con ceros, ventana hann periodica
@@ -2953,7 +3025,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{151}{web\_navegador/atributos.js :: dctOrtho}\label{cod:atributos:dctOrtho}
+\begin{cuadro}{157}{web\_navegador/atributos.js :: dctOrtho}\label{cod:atributos:dctOrtho}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function dctOrtho(v, nCoef) {                   // scipy.fft.dct tipo II, norm="ortho"
     const N = v.length, out = new Float64Array(nCoef);
@@ -2966,7 +3038,7 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{152}{web\_navegador/atributos.js :: atributosMFCC}\label{cod:atributos:atributosMFCC}
+\begin{cuadro}{158}{web\_navegador/atributos.js :: atributosMFCC}\label{cod:atributos:atributosMFCC}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function atributosMFCC(y, filtros) {
     // MFCC: mel de 128 bandas (n_fft 512, salto 256) -> dB (top 80) -> DCT -> 13 coeficientes
@@ -2996,14 +3068,48 @@ def mainProcess():
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{153}{web\_navegador/atributos.js :: atributosSegmento}\label{cod:atributos:atributosSegmento}
+\begin{cuadro}{159}{web\_navegador/atributos.js :: huella}\label{cod:atributos:huella}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+  // ---------- huella de audio (igual que comun.huella y p4_candidatos.similitud) ----------
+  // espectrograma mel de 40 bandas en dB (top 80), sin la media de cada cuadro
+  function huella(y, filtro) {
+    const S = espectrogramaPotencia(y, 2048, 800);
+    const dB = S.map((col) => filtro.map((fila) => {
+      let s = 0; for (let k = 0; k < fila.length; k++) s += fila[k] * col[k];
+      return 10 * Math.log10(Math.max(1e-10, s));
+    }));
+    let mx = -Infinity; for (const c of dB) for (const v of c) if (v > mx) mx = v;
+    return dB.map((c) => {
+      const r = c.map((v) => Math.max(v, mx - 80)), m = r.reduce((a, b) => a + b, 0) / r.length;
+      return r.map((v) => v - m);
+    });
+  }
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{160}{web\_navegador/atributos.js :: similitud}\label{cod:atributos:similitud}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+  // mayor similitud coseno entre la plantilla T y cualquier ventana del audio H
+  function similitud(H, T) {
+    const L = T.length, B = T[0].length, piso = L * B;
+    let norma = 0; for (const c of T) for (const v of c) norma += v * v;
+    let mejor = 0;
+    for (let p = 0; p + L <= H.length; p++) {
+      let num = 0, e = 0;
+      for (let i = 0; i < L; i++) for (let b = 0; b < B; b++) { num += H[p + i][b] * T[i][b]; e += H[p + i][b] ** 2; }
+      if (e >= piso) mejor = Math.max(mejor, num / (Math.sqrt(e * norma) + 1e-9));
+    }
+    return mejor;
+  }
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{161}{web\_navegador/atributos.js :: atributosSegmento}\label{cod:atributos:atributosSegmento}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   function atributosSegmento(y, filtros) {
     return Object.assign({}, estadisticasTiempo(y), atributosFFT(y), atributosMFCC(y, filtros));
   }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{154}{web\_navegador/atributos.js :: clasificar}\label{cod:atributos:clasificar}
+\begin{cuadro}{162}{web\_navegador/atributos.js :: clasificar}\label{cod:atributos:clasificar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
   // ---------- red neuronal (MLP de scikit-learn) ----------
   function clasificar(modelo, d) {
@@ -3024,7 +3130,7 @@ def mainProcess():
 \end{Verbatim}
 \end{cuadro}
 \subsection*{web\_navegador/app.js}
-\begin{cuadro}{155}{web\_navegador/app.js :: cabecera y constantes}\label{cod:app:cabecera}
+\begin{cuadro}{163}{web\_navegador/app.js :: cabecera y constantes}\label{cod:app:cabecera}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // app.js
 // Pagina en tiempo real que corre en el navegador:
@@ -3032,7 +3138,8 @@ def mainProcess():
 //   2. junta bloques de 1 s, calcula los 70 atributos (atributos.js) y los clasifica con la red (modelo.json)
 //   3. regla para contar: probabilidad >= UMBRAL, bloques del mismo slogan a menos de JUNTAR s
 //      forman UNA aparicion, y se confirma con al menos MIN_BLOQUES bloques
-//      (en los slogans cortos tambien con 1 bloque de probabilidad >= UMBRAL_SOLO)
+//      (en Heyfit y Caja Arequipa tambien con 1 bloque de probabilidad >= UMBRAL_SOLO)
+//      Mibanco y Caritas se confirman comparando el audio con el del anuncio real (huella)
 //   4. muestra la linea de tiempo, las apariciones (con su audio) y las estadisticas por slogan;
 //      el historial se guarda en este navegador (localStorage)
 "use strict";
@@ -3041,7 +3148,11 @@ const URL_RADIO = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.aud
 const K = 1, UMBRAL = 0.8, JUNTAR = 4, MIN_BLOQUES = 2, MAX_LINEA = 3600;
 // slogans cortos (duracion mediana < 1.5 s): casi siempre caben en 1 bloque, asi que basta 1 bloque muy seguro
 // (regla elegida con p12_regla_conteo.py sobre las probabilidades fuera de fold)
-const CORTOS = new Set(["HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"]), UMBRAL_SOLO = 0.95;
+const CORTOS = new Set(["HEYFIT", "CAJA_AREQUIPA"]), UMBRAL_SOLO = 0.95;
+// Mibanco y Caritas daban muchas falsas: se cuentan solo si el audio coincide con la huella del anuncio
+// (p13_evaluacion_continua.py: las falsas quedan bajo 0.78 y las verdaderas sobre 0.9)
+const CON_HUELLA = new Set(["MIBANCO", "CARITAS"]), UMBRAL_HUELLA = 0.85, ESPERA = 4;
+let pendientes = [];                  // apariciones que esperan el audio que sigue para compararse
 const NOMBRES = { RPP: "RPP", MINSA_DENGUE: "MINSA (dengue)", INCA_KOLA: "Inca Kola", PLUS_ENERGIA: "Plus Energía",
   CAJA_AREQUIPA: "Caja Arequipa", CAJA_ICA: "Caja Ica", CARITAS: "Cáritas", INNOVA_SCHOOLS: "Innova Schools",
   HEYFIT: "Heyfit", MIBANCO: "Mibanco", OTROS: "OTROS" };
@@ -3084,7 +3195,7 @@ window.addEventListener("load", () => {
 });
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{156}{web\_navegador/app.js :: cargarModelo}\label{cod:app:cargarModelo}
+\begin{cuadro}{164}{web\_navegador/app.js :: cargarModelo}\label{cod:app:cargarModelo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // ------------------------------------------------------------------ inicio
 async function cargarModelo() {
@@ -3095,7 +3206,7 @@ async function cargarModelo() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{157}{web\_navegador/app.js :: iniciar}\label{cod:app:iniciar}
+\begin{cuadro}{165}{web\_navegador/app.js :: iniciar}\label{cod:app:iniciar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 async function iniciar() {
   $("btnIniciar").disabled = true;
@@ -3132,18 +3243,19 @@ async function iniciar() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{158}{web\_navegador/app.js :: iconoBoton}\label{cod:app:iconoBoton}
+\begin{cuadro}{166}{web\_navegador/app.js :: iconoBoton}\label{cod:app:iconoBoton}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function iconoBoton() { $("btnIniciar").innerHTML = pausado ? ICONO_PLAY : ICONO_PAUSA; }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{159}{web\_navegador/app.js :: pausar}\label{cod:app:pausar}
+\begin{cuadro}{167}{web\_navegador/app.js :: pausar}\label{cod:app:pausar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function pausar() {                  // pausa: deja de escuchar y de analizar (cierra la aparicion abierta)
   pausado = !pausado;
   if (pausado) {
     audio.pause(); buffer = new Float32Array(0);
     if (abierta) { cerrar(abierta); abierta = null; }
+    revisarPendientes(Date.now(), true);
     $("insignia").className = "insignia"; $("conex").textContent = "En pausa";
     $("repTitulo").textContent = "En pausa"; $("estado").textContent = "Pulsa \u25B6 para seguir escuchando y analizando.";
   } else {
@@ -3155,7 +3267,7 @@ function pausar() {                  // pausa: deja de escuchar y de analizar (c
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{160}{web\_navegador/app.js :: enVivo}\label{cod:app:enVivo}
+\begin{cuadro}{168}{web\_navegador/app.js :: enVivo}\label{cod:app:enVivo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function enVivo(si) {
   $("insignia").className = "insignia" + (si ? " vivo" : "");
@@ -3163,7 +3275,7 @@ function enVivo(si) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{161}{web\_navegador/app.js :: reconectar}\label{cod:app:reconectar}
+\begin{cuadro}{169}{web\_navegador/app.js :: reconectar}\label{cod:app:reconectar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function reconectar() {
   if (pausado) return;
@@ -3172,7 +3284,7 @@ function reconectar() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{162}{web\_navegador/app.js :: recibir}\label{cod:app:recibir}
+\begin{cuadro}{170}{web\_navegador/app.js :: recibir}\label{cod:app:recibir}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // ------------------------------------------------------------------ analisis
 function recibir(trozo) {
@@ -3187,7 +3299,7 @@ function recibir(trozo) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{163}{web\_navegador/app.js :: procesarBloque}\label{cod:app:procesarBloque}
+\begin{cuadro}{171}{web\_navegador/app.js :: procesarBloque}\label{cod:app:procesarBloque}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function procesarBloque(y) {
   const t0 = performance.now();
@@ -3202,12 +3314,13 @@ function procesarBloque(y) {
   reciente.push({ t: ahora, y }); if (reciente.length > 40) reciente.shift();
   linea.push({ t: ahora, clase, prob: orden[0][1], top: orden[0][0] }); if (linea.length > MAX_LINEA) linea.shift();
   registrar(clase, prob, ahora);
+  revisarPendientes(ahora);
   dibujarAhora(clase, orden);
   dibujarLinea();
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{164}{web\_navegador/app.js :: registrar}\label{cod:app:registrar}
+\begin{cuadro}{172}{web\_navegador/app.js :: registrar}\label{cod:app:registrar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function registrar(clase, prob, ahora) {
   if (clase !== "OTROS") {
@@ -3228,17 +3341,47 @@ function registrar(clase, prob, ahora) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{165}{web\_navegador/app.js :: confirmada}\label{cod:app:confirmada}
+\begin{cuadro}{173}{web\_navegador/app.js :: confirmada}\label{cod:app:confirmada}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function confirmada(a) {
   return a.bloques >= MIN_BLOQUES || (CORTOS.has(a.clase) && Math.max(...a.probs) >= UMBRAL_SOLO);
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{166}{web\_navegador/app.js :: cerrar}\label{cod:app:cerrar}
+\begin{cuadro}{174}{web\_navegador/app.js :: revisarPendientes}\label{cod:app:revisarPendientes}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+function revisarPendientes(ahora, yaMismo = false) {
+  const listas = pendientes.filter((a) => yaMismo || (ahora - a.fin) / 1000 >= ESPERA);
+  pendientes = pendientes.filter((a) => !listas.includes(a));
+  listas.forEach(guardar);
+}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{175}{web\_navegador/app.js :: coincideHuella}\label{cod:app:coincideHuella}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+// compara el audio alrededor de la aparicion (desde 4 s antes hasta 4 s despues) con la plantilla
+function coincideHuella(a) {
+  const trozos = reciente.filter((r) => r.t >= a.ini - 4000 && r.t <= a.fin + ESPERA * 1000).map((r) => r.y);
+  if (!trozos.length) return false;
+  const y = new Float32Array(trozos.reduce((s, t) => s + t.length, 0));
+  let o = 0; for (const t of trozos) { y.set(t, o); o += t.length; }
+  const H = Atributos.huella(y, modelo.huella.filtro);
+  return Atributos.similitud(H, modelo.huella.plantillas[a.clase]) >= UMBRAL_HUELLA;
+}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{176}{web\_navegador/app.js :: cerrar}\label{cod:app:cerrar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function cerrar(a) {
-  if (!confirmada(a)) return;
+  if (CON_HUELLA.has(a.clase)) pendientes.push(a);
+  else if (confirmada(a)) guardar(a);
+}
+\end{Verbatim}
+\end{cuadro}
+\begin{cuadro}{177}{web\_navegador/app.js :: guardar}\label{cod:app:guardar}
+\begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
+function guardar(a) {
+  if (CON_HUELLA.has(a.clase) && !coincideHuella(a)) return;
   const id = a.ini + "_" + a.clase;
   const trozos = reciente.filter((r) => r.t >= a.ini - 2000 && r.t <= a.fin + 1000).map((r) => r.y);
   if (trozos.length) clips[id] = URL.createObjectURL(wav(trozos));
@@ -3251,7 +3394,7 @@ function cerrar(a) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{167}{web\_navegador/app.js :: wav}\label{cod:app:wav}
+\begin{cuadro}{178}{web\_navegador/app.js :: wav}\label{cod:app:wav}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function wav(trozos) {               // arma un WAV de 16 bits a 16 kHz
   const n = trozos.reduce((s, t) => s + t.length, 0), b = new DataView(new ArrayBuffer(44 + 2 * n));
@@ -3264,7 +3407,7 @@ function wav(trozos) {               // arma un WAV de 16 bits a 16 kHz
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{168}{web\_navegador/app.js :: lienzo}\label{cod:app:lienzo}
+\begin{cuadro}{179}{web\_navegador/app.js :: lienzo}\label{cod:app:lienzo}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 // ------------------------------------------------------------------ dibujo
 function lienzo(c) {                 // ajusta el canvas a la resolucion de la pantalla
@@ -3275,7 +3418,7 @@ function lienzo(c) {                 // ajusta el canvas a la resolucion de la p
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{169}{web\_navegador/app.js :: dibujarEspectro}\label{cod:app:dibujarEspectro}
+\begin{cuadro}{180}{web\_navegador/app.js :: dibujarEspectro}\label{cod:app:dibujarEspectro}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarEspectro() {
   const [g, w, h] = lienzo($("espectro"));
@@ -3296,7 +3439,7 @@ function dibujarEspectro() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{170}{web\_navegador/app.js :: dibujarAhora}\label{cod:app:dibujarAhora}
+\begin{cuadro}{181}{web\_navegador/app.js :: dibujarAhora}\label{cod:app:dibujarAhora}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarAhora(clase, orden) {
   const e = $("ahora");
@@ -3312,7 +3455,7 @@ function dibujarAhora(clase, orden) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{171}{web\_navegador/app.js :: ventana}\label{cod:app:ventana}
+\begin{cuadro}{182}{web\_navegador/app.js :: ventana}\label{cod:app:ventana}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function ventana() {
   const n = Math.round(parseInt($("minutos").value) * 60 / K);
@@ -3320,7 +3463,7 @@ function ventana() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{172}{web\_navegador/app.js :: dibujarLinea}\label{cod:app:dibujarLinea}
+\begin{cuadro}{183}{web\_navegador/app.js :: dibujarLinea}\label{cod:app:dibujarLinea}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarLinea() {
   const [g, w, h] = lienzo($("linea"));
@@ -3337,7 +3480,7 @@ function dibujarLinea() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{173}{web\_navegador/app.js :: tipLinea}\label{cod:app:tipLinea}
+\begin{cuadro}{184}{web\_navegador/app.js :: tipLinea}\label{cod:app:tipLinea}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function tipLinea(ev) {
   const c = $("linea"), r = c.getBoundingClientRect(), [n, datos] = ventana();
@@ -3350,7 +3493,7 @@ function tipLinea(ev) {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{174}{web\_navegador/app.js :: dibujarTablas}\label{cod:app:dibujarTablas}
+\begin{cuadro}{185}{web\_navegador/app.js :: dibujarTablas}\label{cod:app:dibujarTablas}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function dibujarTablas() {
   const veces = {}, seg = {};
@@ -3374,7 +3517,7 @@ function dibujarTablas() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{175}{web\_navegador/app.js :: descargarCSV}\label{cod:app:descargarCSV}
+\begin{cuadro}{186}{web\_navegador/app.js :: descargarCSV}\label{cod:app:descargarCSV}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function descargarCSV() {
   const filas = [["slogan", "inicio", "fin", "duracion_s", "prob_media", "bloques"]]
@@ -3384,7 +3527,7 @@ function descargarCSV() {
 }
 \end{Verbatim}
 \end{cuadro}
-\begin{cuadro}{176}{web\_navegador/app.js :: reiniciar}\label{cod:app:reiniciar}
+\begin{cuadro}{187}{web\_navegador/app.js :: reiniciar}\label{cod:app:reiniciar}
 \begin{Verbatim}[fontsize=\fontsize{8}{9.2}\selectfont]
 function reiniciar() {
   if (!confirm("¿Borrar el historial de apariciones guardado en este navegador?")) return;

@@ -4,7 +4,8 @@
 //   2. junta bloques de 1 s, calcula los 70 atributos (atributos.js) y los clasifica con la red (modelo.json)
 //   3. regla para contar: probabilidad >= UMBRAL, bloques del mismo slogan a menos de JUNTAR s
 //      forman UNA aparicion, y se confirma con al menos MIN_BLOQUES bloques
-//      (en los slogans cortos tambien con 1 bloque de probabilidad >= UMBRAL_SOLO)
+//      (en Heyfit y Caja Arequipa tambien con 1 bloque de probabilidad >= UMBRAL_SOLO)
+//      Mibanco y Caritas se confirman comparando el audio con el del anuncio real (huella)
 //   4. muestra la linea de tiempo, las apariciones (con su audio) y las estadisticas por slogan;
 //      el historial se guarda en este navegador (localStorage)
 "use strict";
@@ -13,7 +14,11 @@ const URL_RADIO = "https://mdstrm.com/audio/5fab3416b5f9ef165cfab6e9/icecast.aud
 const K = 1, UMBRAL = 0.8, JUNTAR = 4, MIN_BLOQUES = 2, MAX_LINEA = 3600;
 // slogans cortos (duracion mediana < 1.5 s): casi siempre caben en 1 bloque, asi que basta 1 bloque muy seguro
 // (regla elegida con p12_regla_conteo.py sobre las probabilidades fuera de fold)
-const CORTOS = new Set(["HEYFIT", "MIBANCO", "CARITAS", "CAJA_AREQUIPA"]), UMBRAL_SOLO = 0.95;
+const CORTOS = new Set(["HEYFIT", "CAJA_AREQUIPA"]), UMBRAL_SOLO = 0.95;
+// Mibanco y Caritas daban muchas falsas: se cuentan solo si el audio coincide con la huella del anuncio
+// (p13_evaluacion_continua.py: las falsas quedan bajo 0.78 y las verdaderas sobre 0.9)
+const CON_HUELLA = new Set(["MIBANCO", "CARITAS"]), UMBRAL_HUELLA = 0.85, ESPERA = 4;
+let pendientes = [];                  // apariciones que esperan el audio que sigue para compararse
 const NOMBRES = { RPP: "RPP", MINSA_DENGUE: "MINSA (dengue)", INCA_KOLA: "Inca Kola", PLUS_ENERGIA: "Plus Energía",
   CAJA_AREQUIPA: "Caja Arequipa", CAJA_ICA: "Caja Ica", CARITAS: "Cáritas", INNOVA_SCHOOLS: "Innova Schools",
   HEYFIT: "Heyfit", MIBANCO: "Mibanco", OTROS: "OTROS" };
@@ -85,6 +90,7 @@ function pausar() {                  // pausa: deja de escuchar y de analizar (c
   if (pausado) {
     audio.pause(); buffer = new Float32Array(0);
     if (abierta) { cerrar(abierta); abierta = null; }
+    revisarPendientes(Date.now(), true);
     $("insignia").className = "insignia"; $("conex").textContent = "En pausa";
     $("repTitulo").textContent = "En pausa"; $("estado").textContent = "Pulsa \u25B6 para seguir escuchando y analizando.";
   } else {
@@ -131,6 +137,7 @@ function procesarBloque(y) {
   reciente.push({ t: ahora, y }); if (reciente.length > 40) reciente.shift();
   linea.push({ t: ahora, clase, prob: orden[0][1], top: orden[0][0] }); if (linea.length > MAX_LINEA) linea.shift();
   registrar(clase, prob, ahora);
+  revisarPendientes(ahora);
   dibujarAhora(clase, orden);
   dibujarLinea();
 }
@@ -157,8 +164,29 @@ function confirmada(a) {
   return a.bloques >= MIN_BLOQUES || (CORTOS.has(a.clase) && Math.max(...a.probs) >= UMBRAL_SOLO);
 }
 
+function revisarPendientes(ahora, yaMismo = false) {
+  const listas = pendientes.filter((a) => yaMismo || (ahora - a.fin) / 1000 >= ESPERA);
+  pendientes = pendientes.filter((a) => !listas.includes(a));
+  listas.forEach(guardar);
+}
+
+// compara el audio alrededor de la aparicion (desde 4 s antes hasta 4 s despues) con la plantilla
+function coincideHuella(a) {
+  const trozos = reciente.filter((r) => r.t >= a.ini - 4000 && r.t <= a.fin + ESPERA * 1000).map((r) => r.y);
+  if (!trozos.length) return false;
+  const y = new Float32Array(trozos.reduce((s, t) => s + t.length, 0));
+  let o = 0; for (const t of trozos) { y.set(t, o); o += t.length; }
+  const H = Atributos.huella(y, modelo.huella.filtro);
+  return Atributos.similitud(H, modelo.huella.plantillas[a.clase]) >= UMBRAL_HUELLA;
+}
+
 function cerrar(a) {
-  if (!confirmada(a)) return;
+  if (CON_HUELLA.has(a.clase)) pendientes.push(a);
+  else if (confirmada(a)) guardar(a);
+}
+
+function guardar(a) {
+  if (CON_HUELLA.has(a.clase) && !coincideHuella(a)) return;
   const id = a.ini + "_" + a.clase;
   const trozos = reciente.filter((r) => r.t >= a.ini - 2000 && r.t <= a.fin + 1000).map((r) => r.y);
   if (trozos.length) clips[id] = URL.createObjectURL(wav(trozos));
